@@ -24,7 +24,6 @@
 
 #include "editing/editerror.h"
 #include "editing/transaction/transaction.h"
-#include "editing/transaction/transactionmanager.h"
 
 #include "iengravingconfiguration.h" // IWYU pragma: keep
 

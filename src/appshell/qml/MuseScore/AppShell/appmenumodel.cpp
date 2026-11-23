@@ -231,6 +231,7 @@ MenuItem* AppMenuModel::makeEditMenu()
         makeMenuItem(CutCommand::id),
         makeMenuItem(CopyCommand::id),
         makeMenuItem(PasteDefaultCommand::id),
+        makeMenuItem(InsertWithTimeSignaturesCommand::id),
         makeMenuItem(PasteHalfCommand::id),
         makeMenuItem(PasteDoubleCommand::id),
         makeMenuItem(CopyPasteSwapCommand::id),

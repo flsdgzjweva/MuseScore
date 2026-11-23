@@ -50,6 +50,7 @@
 #include "previewmeasure.h"
 #include "scorecallbacks.h"
 #include "notationselection.h"
+#include "copiedrange.h"
 
 namespace mu::engraving {
 class Lasso;
@@ -220,6 +221,7 @@ public:
     void addBoxes(BoxType boxType, int count, int beforeBoxIndex, bool moveSignaturesClef = true) override;
 
     void copySelection() override;
+    void insertWithTimeSignatures() override;
     void copyLyrics() override;
     void repeatSelection() override;
     void pasteSelection(const Fraction& scale = Fraction(1, 1)) override;
@@ -576,6 +578,13 @@ private:
     std::shared_ptr<NotationSelection> m_selection = nullptr;
 
     std::shared_ptr<NotationSelectionFilter> m_selectionFilter = nullptr;
+
+    void setSelectionClipboardData(MimeData data);
+    void updateCopiedSelection();
+    void pasteWithRepeatResolution(const Fraction& scale, bool specialPaste);
+
+    CopiedRange m_copiedRange;
+    bool m_updatingTimeSignaturePasteMode = false;
 
     std::shared_ptr<EditErrorsController> m_errorsController = nullptr;
 

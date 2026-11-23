@@ -123,6 +123,11 @@ target_sources(notation PRIVATE
     internal/editerrorscontroller.h
     internal/excerptnotation.cpp
     internal/excerptnotation.h
+    internal/copiedrange.h
+    internal/clipboardxml.h
+    internal/copiedpassage.h
+    internal/copiedpassage.cpp
+    internal/timesignatureclipboard.h
     internal/igetscore.h
     internal/instrumentsrepository.cpp
     internal/instrumentsrepository.h

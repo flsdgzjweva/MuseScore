@@ -70,6 +70,21 @@ struct CopyCommand {
     cprop_decl annotations = Annotation::Idempotent;
 };
 
+struct InsertWithTimeSignaturesCommand {
+    cprop_decl id = Command("command://notation/insert-with-time-signatures");
+    cprop_decl title = MnemonicString("action", "Special Paste");
+    cprop_decl description = TranslatableString("action", "Paste the copied passage using the Special Paste selection filter");
+    cprop_decl availabilities = Availability::All;
+};
+
+struct TogglePasteTimeSignaturesCommand {
+    cprop_decl id = Command("command://notation/toggle-paste-time-signatures");
+    cprop_decl title = MnemonicString("action", "Toggle Time Signatures for Pasting");
+    cprop_decl description = TranslatableString("action", "Include or exclude time signatures for pasting");
+    cprop_decl decoration = Decoration(muse::ui::IconCode::Code::PASTE);
+    cprop_decl availabilities = Availability::All;
+};
+
 struct CopyPasteSwapCommand {
     cprop_decl id = Command("command://notation/copy-paste-swap");
     cprop_decl title = MnemonicString("action", "&Swap with clipboard");

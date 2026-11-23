@@ -25,6 +25,7 @@
 #include "modularity/ioc.h"
 
 #include "../inotationselection.h"
+#include "../types/mimedata.h"
 #include "../view/viewtypes.h"
 
 #include "igetscore.h"
@@ -69,6 +70,7 @@ public:
     muse::Ret canCopy() const override;
     muse::ByteArray mimeData() const override;
     muse::String mimeType() const override;
+    std::unique_ptr<MimeData> mimeDataForCopy() const;
 
     engraving::EngravingItem* element() const override;
     const std::vector<engraving::EngravingItem*>& elements() const override;

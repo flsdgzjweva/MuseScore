@@ -150,6 +150,7 @@ MenuItemList NotationContextMenuModel::makeDefaultCopyPasteItems()
         makeMenuItem(CutCommand::id),
         makeMenuItem(CopyCommand::id),
         makeMenuItem(PasteDefaultCommand::id),
+        makeMenuItem(InsertWithTimeSignaturesCommand::id),
         makeMenuItem(CopyPasteSwapCommand::id),
         makeMenuItem(DeleteCommand::id),
     };
@@ -163,6 +164,7 @@ MenuItemList NotationContextMenuModel::makeMeasureItems()
         makeMenuItem(CutCommand::id),
         makeMenuItem(CopyCommand::id),
         makeMenuItem(PasteDefaultCommand::id),
+        makeMenuItem(InsertWithTimeSignaturesCommand::id),
         makeMenuItem(CopyPasteSwapCommand::id),
     };
 

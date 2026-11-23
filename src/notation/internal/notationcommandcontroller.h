@@ -151,6 +151,8 @@ private:
     muse::Ret undo();
     muse::Ret redo();
     muse::Ret copySelection();
+    muse::Ret insertWithTimeSignatures();
+    muse::Ret togglePasteTimeSignatures();
     muse::Ret cutSelection();
     muse::Ret copyPasteSwap();
     muse::Ret copyLyrics();

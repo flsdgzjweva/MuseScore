@@ -1029,7 +1029,7 @@ void Paste::insertWithTimeSignatures(Transaction& tx, Score* score, const IMimeD
         options.moveSignaturesClef = false;
         options.moveStaffTypeChanges = false;
         options.ignoreBarLines = true;
-        Measure* inserted = toMeasure(score->insertMeasure(ElementType::MEASURE, before, options));
+        Measure* inserted = toMeasure(score->insertMeasure(tx, ElementType::MEASURE, before, options));
         if (!inserted) {
             tx.fail();
             return;

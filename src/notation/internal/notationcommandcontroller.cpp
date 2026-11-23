@@ -45,6 +45,7 @@
 #include "notation/inotationnoteinput.h"
 #include "notation/inotationplayback.h" // IWYU pragma: keep
 #include "notation/inotationselection.h"
+#include "notation/inotationselectionfilter.h"
 #include "notation/inotationstyle.h"
 #include "notation/inotationundostack.h"
 #include "notation/inotationinteraction.h"
@@ -96,6 +97,8 @@ void NotationCommandController::init()
 
     // editing commands
     registerCommand<CopyCommand>(&Controller::copySelection);
+    registerCommand<InsertWithTimeSignaturesCommand>(&Controller::insertWithTimeSignatures);
+    registerCommand<TogglePasteTimeSignaturesCommand>(&Controller::togglePasteTimeSignatures);
     registerCommand<CopyPasteSwapCommand>(&Controller::copyPasteSwap);
     registerCommand<CopyLyricsCommand>(&Controller::copyLyrics);
     registerCommand<CutCommand>(&Controller::cutSelection);
@@ -570,6 +573,31 @@ muse::Ret NotationCommandController::copySelection()
     }
 
     interaction->copySelection();
+    return muse::make_ok();
+}
+
+muse::Ret NotationCommandController::insertWithTimeSignatures()
+{
+    auto interaction = currentNotationInteraction();
+    if (!interaction) {
+        return muse::make_ret(Ret::Code::InternalError);
+    }
+    interaction->insertWithTimeSignatures();
+    seekAndPlaySelectedElement(DONT_PLAY_CHORD);
+    return muse::make_ok();
+}
+
+muse::Ret NotationCommandController::togglePasteTimeSignatures()
+{
+    auto interaction = currentNotationInteraction();
+    if (!interaction) {
+        return muse::make_ret(Ret::Code::InternalError);
+    }
+    if (!interaction->isTextEditingStarted()) {
+        auto filter = interaction->selectionFilter();
+        filter->setSelectionTypeFiltered(ElementsSelectionFilterTypes::TIME_SIGNATURE,
+                                         !filter->isSelectionTypeFiltered(ElementsSelectionFilterTypes::TIME_SIGNATURE));
+    }
     return muse::make_ok();
 }
 

@@ -37,6 +37,8 @@ static const std::vector<CommandInfo>& s_commandInfos()
         makeCommandInfo<UndoCommand>(),
         makeCommandInfo<RedoCommand>(),
         makeCommandInfo<CopyCommand>(),
+        makeCommandInfo<InsertWithTimeSignaturesCommand>(),
+        makeCommandInfo<TogglePasteTimeSignaturesCommand>(),
         makeCommandInfo<CopyPasteSwapCommand>(),
         makeCommandInfo<CopyLyricsCommand>(),
         makeCommandInfo<CutCommand>(),

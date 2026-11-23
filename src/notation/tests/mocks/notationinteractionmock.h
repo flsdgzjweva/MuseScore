@@ -149,6 +149,7 @@ public:
     MOCK_METHOD(void, addBoxes, (BoxType, int, int, bool), (override));
 
     MOCK_METHOD(void, copySelection, (), (override));
+    MOCK_METHOD(void, insertWithTimeSignatures, (), (override));
     MOCK_METHOD(void, repeatSelection, (), (override));
     MOCK_METHOD(void, copyLyrics, (), (override));
     MOCK_METHOD(void, pasteSelection, (const Fraction&), (override));

@@ -144,6 +144,19 @@ void EditErrorsController::showError(EditError err)
     case EditError::TUPLET_CROSSES_BAR:
         title = muse::trc("notation", "Tuplet cannot cross barlines");
         break;
+    case EditError::CANNOT_INSERT_WITH_TIME_SIGNATURES:
+        title = muse::trc("notation", "Cannot insert with time signatures");
+        message = muse::trc("notation", "Insert into the main score.");
+        break;
+    case EditError::DEST_BARLINE:
+        title = muse::trc("notation", "Barlines do not match the destination");
+        message = muse::trc("notation", "Include time signatures to preserve the copied barlines, or deselect barlines and copy again.");
+        break;
+    case EditError::DEST_REPEAT_BARLINE:
+        title = muse::trc("notation", "Repeat markings do not match the destination");
+        message = muse::trc("notation",
+                            "Include time signatures to preserve the copied barlines, or deselect repeats in the selection filter and copy again.");
+        break;
     case EditError::DEST_LOCAL_TIME_SIGNATURE:
         title = muse::trc("notation", "Cannot paste between different local time signatures");
         break;

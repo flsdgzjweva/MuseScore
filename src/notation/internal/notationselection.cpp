@@ -20,6 +20,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 #include "notationselection.h"
+#include "copiedpassage.h"
 
 #include "engraving/dom/score.h"
 #include "engraving/dom/segment.h"
@@ -33,6 +34,7 @@
 #include "engraving/dom/stafftype.h"
 
 #include "engraving/editing/edittie.h"
+#include "engraving/editing/editerror.h"
 #include "engraving/editing/navigation.h"
 
 #include "notationselectionrange.h"
@@ -77,6 +79,10 @@ Ret NotationSelection::canCopy() const
         return make_ret(Err::EmptySelection);
     }
 
+    if (isRange() && score()->selectionFilter().isFiltered(ElementsSelectionFilterTypes::TIME_SIGNATURE)
+        && score()->selection().timeSignatureMimeData().empty()) {
+        return make_ret(EditError::DEST_LOCAL_TIME_SIGNATURE);
+    }
     return score()->selection().canCopy();
 }
 
@@ -88,6 +94,35 @@ muse::ByteArray NotationSelection::mimeData() const
 muse::String NotationSelection::mimeType() const
 {
     return score()->selection().mimeType();
+}
+
+std::unique_ptr<MimeData> NotationSelection::mimeDataForCopy() const
+{
+    const muse::String type = mimeType();
+    if (type.isEmpty()) {
+        return nullptr;
+    }
+    auto mimeData = std::make_unique<MimeData>();
+    mimeData->setData(type.toStdString(), this->mimeData());
+    if (isRange()) {
+        const bool includeMeters = score()->selectionFilter().isFiltered(ElementsSelectionFilterTypes::TIME_SIGNATURE);
+        const muse::ByteArray meters = score()->selection().timeSignatureMimeData();
+        if (meters.empty()) {
+            if (includeMeters) {
+                return nullptr;
+            }
+        } else {
+            mimeData->setData(mimeTimeSignatureCandidateFormat, meters);
+            if (includeMeters) {
+                mimeData->setData(mimeTimeSignatureMapFormat, meters);
+            }
+        }
+    }
+
+    if (isRange()) {
+        CopiedPassage::capture(score(), mimeData.get());
+    }
+    return mimeData;
 }
 
 EngravingItem* NotationSelection::element() const
