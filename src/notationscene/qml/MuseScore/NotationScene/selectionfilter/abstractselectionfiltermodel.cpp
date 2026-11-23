@@ -86,6 +86,8 @@ QVariant AbstractSelectionFilterModel::data(const QModelIndex& index, int role) 
 
     case IsIndeterminateRole:
         return isIndeterminate(type);
+    case ToolTipRole:
+        return toolTipForType(type);
     }
 
     return {};
@@ -125,7 +127,8 @@ QHash<int, QByteArray> AbstractSelectionFilterModel::roleNames() const
         { IsAllowedRole, "isAllowed" },
         { TitleRole, "title" },
         { IsSelectedRole, "isSelected" },
-        { IsIndeterminateRole, "isIndeterminate" }
+        { IsIndeterminateRole, "isIndeterminate" },
+        { ToolTipRole, "toolTip" }
     };
 }
 
@@ -185,6 +188,7 @@ void AbstractSelectionFilterModel::onSelectionChanged()
         return;
     }
     emit dataChanged(index(0), index(rowCount() - 1), { IsSelectedRole, IsIndeterminateRole });
+    emit maskStatesChanged();
     emit enabledChanged();
 }
 
@@ -210,6 +214,6 @@ void AbstractSelectionFilterModel::notifyAboutDataChanged(const QModelIndex& ind
     }
 
     emit dataChanged(this->index(0), this->index(0), { IsSelectedRole, IsIndeterminateRole });
-    emit dataChanged(index, index, { IsSelectedRole });
+    emit dataChanged(index, index, { IsSelectedRole, IsIndeterminateRole });
     emit maskStatesChanged();
 }
