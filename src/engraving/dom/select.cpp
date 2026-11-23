@@ -30,6 +30,7 @@
 #include "../types/types.h"
 
 #include "rw/rwregister.h"
+#include "io/buffer.h"
 
 #include "accidental.h"
 #include "arpeggio.h"
@@ -42,6 +43,7 @@
 #include "engravingitem.h"
 #include "expression.h"
 #include "figuredbass.h"
+#include "factory.h"
 #include "fingering.h"
 #include "fret.h"
 #include "guitarbend.h"
@@ -70,6 +72,7 @@
 #include "system.h"
 #include "systemlockindicator.h"
 #include "tie.h"
+#include "timesig.h"
 #include "tremolosinglechord.h"
 #include "tremolotwochord.h"
 #include "tuplet.h"
@@ -896,7 +899,7 @@ void Selection::updateSelectedElements()
         }
 
         const bool startAndEndCalculated = sp->startElement() && sp->endElement();
-        if (!startAndEndCalculated || !canSelectVoice(sp->track()) || sp->isVolta()) {
+        if (!startAndEndCalculated || !canSelectVoice(sp->track())) {
             continue;
         }
 
@@ -1173,6 +1176,49 @@ muse::ByteArray Selection::mimeData() const
         break;
     }
     return a;
+}
+
+muse::ByteArray Selection::timeSignatureMimeData() const
+{
+    if (!isRange() || !canCopy()) {
+        return {};
+    }
+
+    // Local time signatures need a separate mapping for each staff.
+    for (staff_idx_t staffIdx = 0; staffIdx < m_score->nstaves(); ++staffIdx) {
+        for (Measure* m = m_score->tick2measure(tickStart()); m && m->tick() < tickEnd(); m = m->nextMeasure()) {
+            const TimeSig* ts = m_score->staff(staffIdx)->timeSig(m->tick());
+            if (ts && (!ts->sig().identical(m->timesig()) || ts->stretch() != Fraction(1, 1))) {
+                return {};
+            }
+        }
+    }
+
+    auto buffer = muse::io::Buffer::opened(muse::io::IODevice::WriteOnly);
+    XmlWriter xml(&buffer);
+    xml.startDocument();
+    Measure* first = m_score->tick2measure(tickStart());
+    xml.startElement("TimeSignatureMap", {
+        { "version", 1 },
+        { "offset", (tickStart() - first->tick()).toString() },
+        { "len", (tickEnd() - tickStart()).toString() }
+    });
+    for (Measure* m = first; m && m->tick() < tickEnd(); m = m->nextMeasure()) {
+        xml.startElement("Measure", { { "ticks", m->ticks().toString() } });
+        const TimeSig* ts = m_score->staff(staffStart())->timeSig(m->tick());
+        if (ts) {
+            rw::RWRegister::writer()->writeItem(static_cast<const EngravingItem*>(ts), xml);
+        } else {
+            TimeSig* fallback = Factory::createTimeSig(m_score->dummy());
+            fallback->setSig(m->timesig());
+            rw::RWRegister::writer()->writeItem(static_cast<const EngravingItem*>(fallback), xml);
+            delete fallback;
+        }
+        xml.endElement();
+    }
+    xml.endElement();
+    xml.flush();
+    return buffer.data();
 }
 
 muse::ByteArray Selection::staffMimeData() const

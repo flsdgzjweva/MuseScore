@@ -110,6 +110,9 @@ std::string MScore::errorToString(MsError err)
     case MsError::SOURCE_PARTIAL_TUPLET: return "SOURCE_PARTIAL_TUPLET";
     case MsError::DEST_TUPLET: return "DEST_TUPLET";
     case MsError::TUPLET_CROSSES_BAR: return "TUPLET_CROSSES_BAR";
+    case MsError::CANNOT_INSERT_WITH_TIME_SIGNATURES: return "CANNOT_INSERT_WITH_TIME_SIGNATURES";
+    case MsError::DEST_REPEAT_BARLINE: return "DEST_REPEAT_BARLINE";
+    case MsError::DEST_BARLINE: return "DEST_BARLINE";
     case MsError::DEST_LOCAL_TIME_SIGNATURE: return "DEST_LOCAL_TIME_SIGNATURE";
     case MsError::SOURCE_PARTIAL_TREMOLO: return "SOURCE_PARTIAL_TREMOLO";
     case MsError::DEST_TREMOLO: return "DEST_TREMOLO";

@@ -621,6 +621,20 @@ void TRead::readScoreSpanners(Score* score, XmlReader& e, ReadContext& ctx)
         if (Spanner* spanner = tryCreateSpanner(tag, ctx, /*requireNoteAnchor*/ false)) {
             TRead::readItem(spanner, e, ctx);
             if (ctx.pasteMode()) {
+                if (spanner->isVolta()) {
+                    auto isBoundary = [score](const Fraction& tick) {
+                        if (tick == score->endTick()) {
+                            return true;
+                        }
+                        Measure* measure = score->tick2measure(tick);
+                        return measure && measure->tick() == tick;
+                    };
+                    if (!isBoundary(spanner->tick()) || !isBoundary(spanner->tick2())) {
+                        delete spanner;
+                        MScore::setError(MsError::DEST_REPEAT_BARLINE);
+                        return;
+                    }
+                }
                 score->undoAddElement(spanner);
             } else {
                 score->addSpanner(spanner);

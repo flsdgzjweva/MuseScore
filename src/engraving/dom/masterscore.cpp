@@ -607,8 +607,8 @@ MeasureBase* MasterScore::insertMeasure(MeasureBase* beforeMeasure, const Insert
         newMeasure->setNext(actualBeforeMeasure);
         newMeasure->setPrev(actualBeforeMeasure ? actualBeforeMeasure->prev() : score->last());
 
-        newMeasure->setTimesig(currentTimeSig);
-        newMeasure->setTicks(currentTimeSig);
+        newMeasure->setTimesig(options.nominalTimeSig > Fraction(0, 1) ? options.nominalTimeSig : currentTimeSig);
+        newMeasure->setTicks(options.actualDuration > Fraction(0, 1) ? options.actualDuration : newMeasure->timesig());
 
         undo(new InsertMeasures(newMeasure, newMeasure, options.moveStaffTypeChanges));
 

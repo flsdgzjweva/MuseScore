@@ -519,6 +519,16 @@ void TWrite::writeScoreSpanners(const Score* score, XmlWriter& xml, WriteContext
     std::set<Spanner*> pending;
     for (const auto& i : score->spannerMap().map()) {
         Spanner* s = i.second;
+        if (ctx.shouldWriteRange()) {
+            const WriteRange& range = *ctx.range();
+            const Fraction end = range.endMeasure ? range.endMeasure->tick() : score->endTick();
+            if (s->tick() < range.startMeasure->tick() || s->tick2() > end
+                || s->staffIdx() < range.startStaffIdx || s->staffIdx() >= range.endStaffIdx
+                || (s->track2() != muse::nidx && (s->track2() / VOICES < range.startStaffIdx
+                                               || s->track2() / VOICES >= range.endStaffIdx))) {
+                continue;
+            }
+        }
         if (!s->generated() && ctx.canWrite(s)) {
             pending.insert(s);
         }
@@ -564,10 +574,6 @@ void TWrite::writeScoreSpanners(const Score* score, track_idx_t startTrack, trac
         if (s->tick2() == endTick && s->anchor() == Spanner::Anchor::CHORDREST) {
             continue;
         }
-        // Don't write voltas to clipboard
-        if (s->isVolta() && s->systemFlag()) {
-            continue;
-        }
         spannersToWrite.push_back(s);
     }
 
@@ -602,7 +608,7 @@ void TWrite::writeItemEid(const EngravingObject* item, XmlWriter& xml)
 
 void TWrite::writeItemLink(const EngravingObject* item, XmlWriter& xml, WriteContext& ctx)
 {
-    if (!item->links() || item->links()->size() <= 1 || ctx.clipboardmode()) {
+    if (!item->links() || item->links()->size() <= 1 || ctx.clipboardmode() || ctx.shouldWriteRange()) {
         return;
     }
 
@@ -665,7 +671,8 @@ void TWrite::writeItemProperties(const EngravingItem* item, XmlWriter& xml, Writ
 
     bool writeSpannerTrack = item->isSpanner()
                              && (toSpanner(item)->anchor() == Spanner::Anchor::NOTE
-                                 || (toSpanner(item)->anchor() == Spanner::Anchor::SEGMENT && ctx.clipboardmode()));
+                                 || ((toSpanner(item)->anchor() == Spanner::Anchor::SEGMENT
+                                      || toSpanner(item)->anchor() == Spanner::Anchor::MEASURE) && ctx.clipboardmode()));
     if ((item->track() != ctx.curTrack() && item->track() != muse::nidx && !item->isBeam() && !item->isTuplet()) || writeSpannerTrack) {
         // Writing track number for beams and tuplets is redundant as it is calculated
         // during layout.
@@ -1652,10 +1659,11 @@ void TWrite::writeProperties(const SLine* item, XmlWriter& xml, WriteContext& ct
 void TWrite::writeProperties(const Spanner* item, XmlWriter& xml, WriteContext& ctx)
 {
     writeProperty(item, xml, Pid::PLAY);
-    if (item->anchor() == Spanner::Anchor::SEGMENT) {
+    if (item->anchor() == Spanner::Anchor::SEGMENT || (ctx.clipboardmode() && item->anchor() == Spanner::Anchor::MEASURE)) {
         int t2 = static_cast<int>(item->track2()) + ctx.trackDiff();
         xml.tag("track2", t2);
-        xml.tagFraction("startTick", item->tick(), /* default = */ Fraction(-1, 0)); // Need to be able to write start of score, so a different default is needed
+        const Fraction start = item->tick() - (ctx.shouldWriteRange() ? ctx.range()->startMeasure->tick() : Fraction(0, 1));
+        xml.tagFraction("startTick", start, /* default = */ Fraction(-1, 0));
         xml.tagFraction("ticks", item->ticks());
     } else if (!item->isGuitarBendHold()) {
         /* GuitarBendHold lines are regenerated during layout by GuitarBend::updateHoldLine(),
@@ -2715,7 +2723,8 @@ void TWrite::writeProperties(const Part* item, XmlWriter& xml, WriteContext& ctx
         }
     }
 
-    write(item->instrument(), xml, ctx, item);
+    const Instrument* instrument = ctx.shouldWriteRange() ? item->instrument(ctx.range()->startMeasure->tick()) : item->instrument();
+    write(instrument, xml, ctx, item);
 }
 
 void TWrite::write(const PartialTie* item, XmlWriter& xml, WriteContext& ctx)
@@ -2916,7 +2925,7 @@ void TWrite::write(const Staff* item, XmlWriter& xml, WriteContext& ctx)
         }
     }
 
-    write(item->staffType(Fraction(0, 1)), xml, ctx);
+    write(item->staffType(ctx.shouldWriteRange() ? ctx.range()->startMeasure->tick() : Fraction(0, 1)), xml, ctx);
     ClefTypeList ct = item->defaultClefType();
     if (ct.concertClef == ct.transposingClef) {
         if (ct.concertClef != ClefType::G) {
@@ -3639,7 +3648,17 @@ void TWrite::writeSegments(XmlWriter& xml, WriteContext& ctx, track_idx_t strack
     }
 
     std::vector<Segment*> segments;
+    if (clip) {
+        for (Segment* previous = sseg->prev(); previous && previous->tick() == sseg->tick(); previous = previous->prev()) {
+            if (previous->segmentType() == SegmentType::KeySig || previous->segmentType() == SegmentType::TimeTick) {
+                segments.push_back(previous);
+            }
+        }
+    }
     for (Segment* segment = sseg; segment && segment != eseg; segment = segment->next1()) {
+        if (clip && eseg && segment->tick() >= eseg->tick()) {
+            break;
+        }
         segments.push_back(segment);
     }
 
@@ -3703,7 +3722,7 @@ void TWrite::writeSegments(XmlWriter& xml, WriteContext& ctx, track_idx_t strack
                 }
             }
             for (EngravingItem* e1 : segment->annotations()) {
-                if (e1->generated()) {
+                if (e1->generated() || !ctx.canWrite(e1)) {
                     continue;
                 }
                 bool writeSystem = writeSystemElements;
@@ -3737,7 +3756,7 @@ void TWrite::writeSegments(XmlWriter& xml, WriteContext& ctx, track_idx_t strack
             if (!e || !ctx.canWrite(e)) {
                 continue;
             }
-            if (e->generated()) {
+            if (e->generated() && !(ctx.shouldWriteRange() && segment->isEndBarLineType() && e->isBarLine())) {
                 continue;
             }
             if (forceTimeSig && track2voice(track) == 0 && segment->segmentType() == SegmentType::ChordRest && !timeSigWritten

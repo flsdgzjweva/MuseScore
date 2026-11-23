@@ -151,6 +151,7 @@ public:
     void dump();
     String mimeType() const;
     muse::ByteArray mimeData() const;
+    muse::ByteArray timeSignatureMimeData() const;
 
     Segment* startSegment() const { return m_startSegment; }
     Segment* endSegment() const { return m_endSegment; }

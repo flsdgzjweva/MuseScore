@@ -21,6 +21,9 @@
  */
 #include "read500.h"
 
+#include <map>
+#include <set>
+
 #include "../editing/mscoreview.h"
 #include "../editing/noteinput.h"
 #include "../editing/paste.h"
@@ -29,6 +32,7 @@
 #include "../types/types.h"
 
 #include "dom/anchors.h"
+#include "dom/barline.h"
 #include "dom/beam.h"
 #include "dom/breath.h"
 #include "dom/chord.h"
@@ -39,6 +43,12 @@
 #include "dom/fret.h"
 #include "dom/harmony.h"
 #include "dom/lyrics.h"
+#include "dom/keysig.h"
+#include "dom/instrchange.h"
+#include "dom/marker.h"
+#include "dom/jump.h"
+#include "editing/editkeysig.h"
+#include "editing/editproperty.h"
 #include "dom/masterscore.h"
 #include "dom/measure.h"
 #include "dom/measurerepeat.h"
@@ -353,6 +363,30 @@ bool Read500::preparePasteDurationElement(Score* score, const Fraction& tick, co
     return true;
 }
 
+// Clipboard keys carry the source's displayed key as well as its concert key.
+// Let the native editor derive the displayed key for each destination instead.
+static void pasteKeySignature(Transaction& tx, Score* score, Staff* staff, const Fraction& tick, KeySigEvent key)
+{
+    key.setKey(key.concertKey());
+    EditKeySig::undoChangeKeySig(tx, score, staff, tick, key);
+    if (tick.isZero()) {
+        return;
+    }
+    for (Staff* linked : staff->staffList()) {
+        if (linked->keySigEvent(tick) != linked->keySigEvent(tick - Fraction::eps())
+            || linked->part()->instrument(tick)->transpose() != linked->part()->instrument(tick - Fraction::eps())->transpose()) {
+            continue;
+        }
+        Score* linkedScore = linked->score();
+        Measure* measure = linkedScore->tick2measure(tick);
+        Segment* segment = measure ? measure->findSegment(SegmentType::KeySig, tick) : nullptr;
+        KeySig* signature = segment ? toKeySig(segment->element(linked->idx() * VOICES)) : nullptr;
+        if (signature) {
+            linkedScore->undoRemoveElement(signature);
+        }
+    }
+}
+
 bool Read500::pasteStaff(XmlReader& e, Segment* dst, staff_idx_t dstStaff, Fraction scale)
 {
     assert(dst->isType(SegmentType::Duration));
@@ -362,6 +396,16 @@ bool Read500::pasteStaff(XmlReader& e, Segment* dst, staff_idx_t dstStaff, Fract
 
     ReadContext ctx(score, /* pasteMode = */ true);
 
+    std::set<String> usedMarkerLabels;
+    std::map<String, String> copiedMarkerLabels;
+    std::vector<std::unique_ptr<Jump> > pendingJumps;
+    for (Measure* measure = score->firstMeasure(); measure; measure = measure->nextMeasure()) {
+        for (EngravingItem* item : measure->el()) {
+            if (item->isMarker()) {
+                usedMarkerLabels.insert(toMarker(item)->label());
+            }
+        }
+    }
     std::vector<Harmony*> pastedHarmony;
     std::vector<Chord*> graceNotes;
     Beam* startingBeam = nullptr;
@@ -395,6 +439,8 @@ bool Read500::pasteStaff(XmlReader& e, Segment* dst, staff_idx_t dstStaff, Fract
         tickLen = oTickLen * scale;
         int staffStart = e.intAttribute("staff", 0);
         staves = e.intAttribute("staves", 0);
+        const bool keysToAllPitchedStaves = staves == 1 && e.attribute("keyScope") == u"all";
+        const bool barlinesToAllStaves = staves == 1 && e.attribute("barlineScope") == u"all";
 
         if (tickLen.isZero() || staves == 0) {
             break;
@@ -418,9 +464,170 @@ bool Read500::pasteStaff(XmlReader& e, Segment* dst, staff_idx_t dstStaff, Fract
             if (done) {
                 break;
             }
+            if (e.name() == "Barlines") {
+                while (e.readNextStartElement()) {
+                    if (e.name() != "Barline") {
+                        e.unknown();
+                        continue;
+                    }
+                    const Fraction tick = dstTick + Fraction::fromString(e.attribute("offset")) * scale;
+                    const int relativeStaff = e.intAttribute("staff", -1);
+                    const bool end = e.intAttribute("end", 1) != 0;
+                    const BarLineType type = BarLineType(e.intAttribute("type", int(BarLineType::NORMAL)));
+                    switch (type) {
+                    case BarLineType::NORMAL:
+                    case BarLineType::DOUBLE:
+                    case BarLineType::BROKEN:
+                    case BarLineType::END:
+                    case BarLineType::DOTTED:
+                    case BarLineType::REVERSE_END:
+                    case BarLineType::HEAVY:
+                    case BarLineType::DOUBLE_HEAVY:
+                        break;
+                    default:
+                        MScore::setError(MsError::NO_MIME);
+                        return false;
+                    }
+                    if (relativeStaff < 0 || relativeStaff >= staves) {
+                        MScore::setError(MsError::NO_MIME);
+                        return false;
+                    }
+                    Measure* atTick = tick == score->endTick() ? nullptr : score->tick2measure(tick);
+                    if (end && ((!atTick || atTick->tick() != tick) && tick != score->endTick())) {
+                        MScore::setError(MsError::DEST_BARLINE);
+                        return false;
+                    }
+                    Measure* measure = end ? (atTick ? atTick->prevMeasure() : score->lastMeasure()) : atTick;
+                    if (!measure || tick < dstTick || tick > dstTick + tickLen) {
+                        MScore::setError(MsError::DEST_BARLINE);
+                        return false;
+                    }
+                    const bool customSpan = e.intAttribute("customSpan", 0) != 0;
+                    const int from = e.intAttribute("from", 0);
+                    const int to = e.intAttribute("to", 0);
+                    const bool visible = e.intAttribute("visible", 1) != 0;
+                    const staff_idx_t firstStaff = barlinesToAllStaves ? 0 : dstStaff + relativeStaff;
+                    const staff_idx_t endStaff = barlinesToAllStaves ? score->nstaves() : firstStaff + 1;
+                    for (staff_idx_t staffIdx = firstStaff; staffIdx < endStaff; ++staffIdx) {
+                        for (Staff* staff : score->staff(staffIdx)->staffList()) {
+                            Score* linked = staff->score();
+                            Measure* target = linked->tick2measure(measure->tick());
+                            if (!target || (end && (target->repeatEnd() || (target->nextMeasure() && target->nextMeasure()->repeatStart())))) {
+                                continue;
+                            }
+                            Segment* segment = target->undoGetSegment(end ? SegmentType::EndBarLine : SegmentType::BarLine, tick);
+                            const track_idx_t track = staff->idx() * VOICES;
+                            BarLine* barline = toBarLine(segment->element(track));
+                            if (!barline) {
+                                barline = Factory::createBarLine(segment);
+                                barline->setTrack(track);
+                                barline->setBarLineType(type);
+                                barline->setSpanStaff(staff->barLineSpan());
+                                barline->setSpanFrom(customSpan ? from : staff->barLineFrom());
+                                barline->setSpanTo(customSpan ? to : staff->barLineTo());
+                                barline->setVisible(visible);
+                                barline->setGenerated(false);
+                                linked->undoAddElement(barline, false);
+                            } else {
+                                barline->undoChangeProperty(Pid::GENERATED, false);
+                                // Do not use undoChangeBarLineType: it also changes repeat flags and other staves.
+                                linked->undo(new ChangeProperty(barline, Pid::BARLINE_TYPE, PropertyValue::fromValue(type)));
+                                barline->undoChangeProperty(Pid::BARLINE_SPAN_FROM, customSpan ? from : staff->barLineFrom());
+                                barline->undoChangeProperty(Pid::BARLINE_SPAN_TO, customSpan ? to : staff->barLineTo());
+                                barline->undoChangeProperty(Pid::VISIBLE, visible);
+                            }
+                        }
+                    }
+                    e.skipCurrentElement();
+                }
+                continue;
+            }
+            if (e.name() == "RepeatBarlines") {
+                while (e.readNextStartElement()) {
+                    if (e.name() != "Repeat") {
+                        e.unknown();
+                        continue;
+                    }
+                    const Fraction tick = dstTick + Fraction::fromString(e.attribute("offset")) * scale;
+                    const bool start = e.intAttribute("start", 0) != 0;
+                    const int count = e.intAttribute("count", 2);
+                    Measure* measure = tick == score->endTick() ? nullptr : score->tick2measure(tick);
+                    if ((!measure || measure->tick() != tick) && tick != score->endTick()) {
+                        MScore::setError(MsError::DEST_REPEAT_BARLINE);
+                        return false;
+                    }
+                    if (!start) {
+                        measure = measure ? measure->prevMeasure() : score->lastMeasure();
+                    }
+                    if (!measure) {
+                        MScore::setError(MsError::DEST_REPEAT_BARLINE);
+                        return false;
+                    }
+                    for (EngravingObject* linked : measure->linkList()) {
+                        Measure* target = toMeasure(linked);
+                        target->undoChangeProperty(start ? Pid::REPEAT_START : Pid::REPEAT_END, true);
+                        if (!start) {
+                            target->undoChangeProperty(Pid::REPEAT_COUNT, std::max(2, count));
+                        }
+                    }
+                    e.skipCurrentElement();
+                }
+                continue;
+            }
+            if (e.name() == "MeasureElement") {
+                const Fraction start = dstTick + Fraction::fromString(e.attribute("offset")) * scale;
+                const Fraction end = dstTick + Fraction::fromString(e.attribute("endOffset")) * scale;
+                while (e.readNextStartElement()) {
+                    if (e.name() != "Jump" && e.name() != "Marker") {
+                        e.unknown();
+                        continue;
+                    }
+                    std::unique_ptr<EngravingItem> item(Factory::createItemByName(AsciiStringView(e.name()), score->dummy()));
+                    item->setTrack(dstStaff * VOICES);
+                    TRead::readItem(item.get(), e, ctx);
+                    item->setTrack(dstStaff * VOICES);
+                    const bool atEnd = item->isJump() || toMarker(item.get())->isRightMarker();
+                    const Fraction tick = atEnd ? end : start;
+                    Measure* boundary = tick == score->endTick() ? nullptr : score->tick2measure(tick);
+                    if ((!boundary || boundary->tick() != tick) && tick != score->endTick()) {
+                        MScore::setError(MsError::DEST_REPEAT_BARLINE);
+                        return false;
+                    }
+                    Measure* measure = atEnd ? (boundary ? boundary->prevMeasure() : score->lastMeasure()) : boundary;
+                    if (!measure) {
+                        MScore::setError(MsError::DEST_REPEAT_BARLINE);
+                        return false;
+                    }
+                    item->setOwnershipParent(measure);
+                    if (item->isJump()) {
+                        pendingJumps.emplace_back(toJump(item.release()));
+                        continue;
+                    }
+                    Marker* marker = toMarker(item.get());
+                    const String originalLabel = marker->label();
+                    if (!originalLabel.isEmpty() && originalLabel != u"start" && originalLabel != u"end") {
+                        auto mapped = copiedMarkerLabels.find(originalLabel);
+                        if (mapped == copiedMarkerLabels.end()) {
+                            String label = originalLabel;
+                            int suffix = 0;
+                            while (usedMarkerLabels.count(label)) {
+                                label = originalLabel + u"-copy-" + String::number(++suffix);
+                            }
+                            usedMarkerLabels.insert(label);
+                            mapped = copiedMarkerLabels.emplace(originalLabel, label).first;
+                        }
+                        marker->setLabel(mapped->second);
+                    }
+                    score->undoAddElement(item.release());
+                }
+                continue;
+            }
             if (e.name() == "SpannerMap") {
                 spannerFound = true;
                 TRead::readScoreSpanners(score, e, ctx);
+                if (MScore::_error == MsError::DEST_REPEAT_BARLINE) {
+                    return false;
+                }
                 continue;
             }
             if (e.name() != "Staff") {
@@ -656,6 +863,20 @@ bool Read500::pasteStaff(XmlReader& e, Segment* dst, staff_idx_t dstStaff, Fract
                         }
                         Paste::pasteChordRest(tx, score, cr, tick);
                     }
+                } else if (tag == "KeySig") {
+                    std::unique_ptr<KeySig> key(Factory::createKeySig(score->dummy()));
+                    key->setTrack(ctx.track());
+                    TRead::read(key.get(), e, ctx);
+                    const Fraction tick = doScale ? (ctx.tick() - dstTick) * scale + dstTick : ctx.tick();
+                    if (keysToAllPitchedStaves) {
+                        for (Staff* staff : score->staves()) {
+                            if (staff->isPitchedStaff(tick)) {
+                                pasteKeySignature(tx, score, staff, tick, key->keySigEvent());
+                            }
+                        }
+                    } else {
+                        pasteKeySignature(tx, score, score->staff(ctx.track() / VOICES), tick, key->keySigEvent());
+                    }
                 } else if (tag == "Harmony") {
                     // transpose
                     Fraction tick = doScale ? (ctx.tick() - dstTick) * scale + dstTick : ctx.tick();
@@ -697,6 +918,9 @@ bool Read500::pasteStaff(XmlReader& e, Segment* dst, staff_idx_t dstStaff, Fract
                            || tag == "Capo"
                            || tag == "StringTunings"
                            || tag == "TempoText"
+                           || tag == "Tempo"
+                           || tag == "InstrumentChange"
+                           || tag == "PlayCountText"
                            || tag == "FiguredBass"
                            || tag == "Sticking"
                            || tag == "Fermata"
@@ -804,6 +1028,17 @@ bool Read500::pasteStaff(XmlReader& e, Segment* dst, staff_idx_t dstStaff, Fract
                 sp->undoChangeProperty(Pid::SPANNER_TICKS, sp->ticks() * scale);
             }
         }
+    }
+
+    auto mappedMarker = [&copiedMarkerLabels](const String& label) {
+        auto item = copiedMarkerLabels.find(label);
+        return item == copiedMarkerLabels.end() ? label : item->second;
+    };
+    for (auto& jump : pendingJumps) {
+        jump->setJumpTo(mappedMarker(jump->jumpTo()));
+        jump->setPlayUntil(mappedMarker(jump->playUntil()));
+        jump->setContinueAt(mappedMarker(jump->continueAt()));
+        score->undoAddElement(jump.release());
     }
 
     ctx.connectNoteAnchoredSpanners();
