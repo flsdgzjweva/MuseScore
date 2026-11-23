@@ -43,6 +43,8 @@ class Paste
 public:
     static void paste(Transaction& tx, Score* score, const IMimeData* ms, MuseScoreView* view, Fraction scale = Fraction(1, 1));
 
+    static void insertWithTimeSignatures(Transaction& tx, Score* score, const IMimeData* data);
+
     static void pasteSymbol(Transaction& tx, Score* score, muse::ByteArray& data, MuseScoreView* view, Fraction scale = Fraction(1, 1));
     static void pasteStaffList(Transaction& tx, Score* score, muse::ByteArray& data, Fraction scale = Fraction(1, 1));
     static void pasteSymbolList(Transaction& tx, Score* score, muse::ByteArray& data);

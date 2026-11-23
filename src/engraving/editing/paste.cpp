@@ -22,6 +22,8 @@
 
 #include "paste.h"
 
+#include <numeric>
+
 #include "draw/iimageprovider.h"
 #include "io/buffer.h"
 #include "modularity/ioc.h"
@@ -33,6 +35,8 @@
 #include "editmeasures.h"
 #include "editparentheses.h"
 #include "editstaff.h"
+#include "editstavesharing.h"
+#include "inserttime.h"
 #include "mscoreview.h"
 #include "noteinput.h"
 #include "transaction/transaction.h"
@@ -572,6 +576,9 @@ void Paste::paste(Transaction& tx, Score* score, const IMimeData* ms, MuseScoreV
     }
 
     if (ms->hasFormat(mimeStaffListFormat)) {
+        if (scale == Fraction(1, 1) && ms->hasFormat(mimeTimeSignatureMapFormat)) {
+            return insertWithTimeSignatures(tx, score, ms);
+        }
         muse::ByteArray data = ms->data(mimeStaffListFormat);
         pasteStaffList(tx, score, data, scale);
         return;
@@ -728,6 +735,325 @@ void Paste::pasteStaffList(Transaction& tx, Score* score, muse::ByteArray& data,
 
     XmlReader xmlReader(data);
     pasteStaff(tx, score, xmlReader, cr->segment(), cr->staffIdx(), scale);
+}
+
+// Keep the destination's existing measure boundaries outside the insertion.
+// In particular, do not use addTimeSig(), which rewrites following measures.
+static void setInsertedTimeSignature(Score* score, Measure* measure, const TimeSig& signature)
+{
+    for (staff_idx_t staffIdx = 0; staffIdx < score->nstaves(); ++staffIdx) {
+        const track_idx_t track = staffIdx * VOICES;
+        Segment* segment = measure->findSegmentR(SegmentType::TimeSig, Fraction(0, 1));
+        TimeSig* existing = segment ? toTimeSig(segment->element(track)) : nullptr;
+        const TimeSig* previous = measure->tick().isZero() ? nullptr
+                                  : score->staff(staffIdx)->timeSig(measure->tick() - Fraction::eps());
+        if (existing && *existing == signature) {
+            continue;
+        }
+        if (existing) {
+            score->undoRemoveElement(existing);
+        }
+        if (previous && *previous == signature) {
+            continue;
+        }
+        segment = measure->undoGetSegmentR(SegmentType::TimeSig, Fraction(0, 1));
+        TimeSig* copy = Factory::copyTimeSig(signature);
+        copy->setTrack(track);
+        copy->setOwnershipParent(segment);
+        copy->setGenerated(false);
+        copy->setSelected(false);
+        score->undoAddElement(copy, false);
+    }
+}
+
+struct MeterMeasure {
+    Fraction ticks;
+    std::unique_ptr<TimeSig> signature;
+};
+
+static bool readTimeSignatureMap(Score* score, const muse::ByteArray& meterMap, Fraction& sourceOffset,
+                                 Fraction& duration, std::vector<MeterMeasure>& measures)
+{
+    XmlReader map(meterMap);
+    if (!map.readNextStartElement() || map.name() != "TimeSignatureMap" || map.intAttribute("version") != 1) {
+        return false;
+    }
+    sourceOffset = Fraction::fromString(map.attribute("offset"));
+    duration = Fraction::fromString(map.attribute("len"));
+    while (map.readNextStartElement()) {
+        if (map.name() != "Measure") {
+            return false;
+        }
+        MeterMeasure measure;
+        measure.ticks = Fraction::fromString(map.attribute("ticks"));
+        if (!map.readNextStartElement() || map.name() != "TimeSig") {
+            return false;
+        }
+        measure.signature.reset(Factory::createTimeSig(score->dummy()));
+        rw::RWRegister::reader()->readItem(static_cast<EngravingItem*>(measure.signature.get()), map);
+        if (map.readNextStartElement() || measure.ticks <= Fraction(0, 1)
+            || measure.signature->sig() <= Fraction(0, 1) || measure.signature->stretch() != Fraction(1, 1)) {
+            return false;
+        }
+        measures.push_back(std::move(measure));
+    }
+    if (map.isError() || measures.empty() || sourceOffset < Fraction(0, 1)
+        || sourceOffset >= measures.front().ticks || duration <= Fraction(0, 1)) {
+        return false;
+    }
+    Fraction available = -sourceOffset;
+    for (const MeterMeasure& measure : measures) {
+        available += measure.ticks;
+    }
+    if (duration > available || duration <= available - measures.back().ticks) {
+        return false;
+    }
+
+    return true;
+}
+
+// Resize by absolute position. Sparse voices must not lose notes before the cut,
+// and a chord crossing the cut must retain its pitches (and ties).
+static bool resizePasteMeasure(Score* score, Measure* measure, const Fraction& length)
+{
+    const Fraction oldLength = measure->ticks();
+    const Fraction diff = length - oldLength;
+    if (diff.isZero()) {
+        return true;
+    }
+    const Fraction measureTick = measure->tick();
+    const Fraction cut = measureTick + length;
+    std::vector<ChordRest*> measureRests;
+    for (staff_idx_t staff : score->uniqueStaves()) {
+        for (track_idx_t track = staff * VOICES; track < (staff + 1) * VOICES; ++track) {
+            ChordRest* crossing = nullptr;
+            for (Segment& segment : measure->segments()) {
+                if (!segment.isChordRestType()) {
+                    continue;
+                }
+                ChordRest* cr = toChordRest(segment.element(track));
+                if (!cr) {
+                    continue;
+                }
+                if (cr->durationType() == DurationType::V_MEASURE) {
+                    measureRests.push_back(cr);
+                } else if (diff < Fraction(0, 1) && cr->tick() < cut && cr->endTick() > cut) {
+                    crossing = cr;
+                }
+            }
+            if (crossing) {
+                Segment* atCut = measure->undoGetSegment(SegmentType::ChordRest, cut);
+                if (!score->makeGapVoice(atCut, track, oldLength - length, cut)) {
+                    return false;
+                }
+            }
+        }
+    }
+    if (diff < Fraction(0, 1)) {
+        std::vector<EngravingItem*> removed;
+        for (Segment& segment : measure->segments()) {
+            if (segment.rtick() < length || segment.isEndBarLineType()
+                || (segment.segmentType() & (SegmentType::CourtesyTimeSigTypes | SegmentType::CourtesyKeySigTypes))) {
+                continue;
+            }
+            for (track_idx_t track = 0; track < score->ntracks(); ++track) {
+                EngravingItem* item = segment.element(track);
+                if (item && !item->generated()) {
+                    removed.push_back(item);
+                }
+            }
+            for (EngravingItem* annotation : segment.annotations()) {
+                removed.push_back(annotation);
+            }
+        }
+        for (EngravingItem* item : removed) {
+            score->undoRemoveElement(item);
+        }
+    }
+    const Fraction shiftTick = measureTick + std::min(oldLength, length);
+    score->undoInsertTime(shiftTick, diff);
+    for (Score* linked : score->scoreList()) {
+        if (diff < Fraction(0, 1)) {
+            EditStaveSharing::removeStaveSharingStatesOnRemoveTime(linked->transactionManager()->currentOrDummyTransaction(),
+                                                                  linked, shiftTick, shiftTick - diff);
+        }
+        linked->undo(new InsertTime(linked, shiftTick, diff));
+        linked->undo(new ChangeMeasureLen(linked->tick2measure(measureTick), length));
+    }
+    for (ChordRest* rest : measureRests) {
+        rest->undoChangeProperty(Pid::DURATION, length);
+    }
+    if (diff > Fraction(0, 1)) {
+        for (staff_idx_t staff : score->uniqueStaves()) {
+            const track_idx_t track = staff * VOICES;
+            ChordRest* first = measure->first(SegmentType::ChordRest)->cr(track);
+            if (!first || first->durationType() != DurationType::V_MEASURE) {
+                score->setRest(measureTick + oldLength, track, diff, false, nullptr, false);
+            }
+        }
+    }
+    return true;
+}
+
+// Retain the source's beat unit where possible (e.g. 6/8 must not become 3/4).
+static Fraction fragmentMeter(const Fraction& length, const Fraction& nominal)
+{
+    if (length == nominal) {
+        return nominal;
+    }
+    const Fraction reduced = length.reduced();
+    const int denominator = std::lcm(std::max(4, nominal.denominator()), reduced.denominator());
+    return Fraction(reduced.numerator() * (denominator / reduced.denominator()), denominator);
+}
+
+void Paste::insertWithTimeSignatures(Transaction& tx, Score* score, const IMimeData* data)
+{
+    auto fail = [&tx](EditError error) {
+        tx.fail(error);
+    };
+    if (!data || !data->hasFormat(mimeStaffListFormat) || !data->hasFormat(mimeTimeSignatureMapFormat)) {
+        return fail(EditError::NO_MIME);
+    }
+    if (!score->isMaster()) {
+        return fail(EditError::CANNOT_INSERT_WITH_TIME_SIGNATURES);
+    }
+
+    const Selection& destinationSelection = score->selection();
+    ChordRest* target = destinationSelection.isRange() ? destinationSelection.firstChordRest() : score->getSelectedChordRest();
+    if (!target) {
+        return fail(EditError::NO_DEST);
+    }
+    const Fraction destinationTick = target->tick();
+    const staff_idx_t destinationStaff = target->staffIdx();
+    Measure* destinationMeasure = target->measure();
+    if (destinationMeasure->isMMRest()) {
+        destinationMeasure = destinationMeasure->mmRestFirst();
+    }
+    const Fraction destinationOffset = destinationTick - destinationMeasure->tick();
+    const bool insertBeforeMeasure = destinationSelection.isRange()
+                                     && destinationSelection.tickStart() == destinationMeasure->tick()
+                                     && destinationSelection.tickEnd() >= destinationMeasure->endTick();
+
+    Fraction sourceOffset;
+    Fraction duration;
+    std::vector<MeterMeasure> measures;
+    if (!readTimeSignatureMap(score, data->data(mimeTimeSignatureMapFormat), sourceOffset, duration, measures)) {
+        return fail(EditError::NO_MIME);
+    }
+
+    muse::ByteArray staffData = data->data(mimeStaffListFormat);
+    XmlReader staffList(staffData);
+    if (!staffList.readNextStartElement() || staffList.name() != "StaffList"
+        || Fraction::fromString(staffList.attribute("len")) != duration
+        || destinationStaff + staffList.intAttribute("staves") > score->nstaves()) {
+        return fail(EditError::NO_MIME);
+    }
+
+    const bool mergeFirstMeasure = !insertBeforeMeasure;
+    const Fraction firstMeasureDuration = std::min(duration, measures.front().ticks - sourceOffset);
+    const Fraction adjustedLength = destinationOffset + firstMeasureDuration;
+    if (mergeFirstMeasure && adjustedLength.denominator() > 128) {
+        return fail(EditError::CANNOT_SPLIT_MEASURE_TOO_SHORT);
+    }
+
+    // A meter change affects every staff, including ones not being pasted.
+    // Reject local meters and destination tuplets before changing anything.
+    Measure* before = mergeFirstMeasure ? destinationMeasure->nextMeasure() : destinationMeasure;
+    for (Score* linkedScore : score->scoreList()) {
+        Measure* m = linkedScore->tick2measure(destinationMeasure->tick());
+        for (staff_idx_t staffIdx = 0; staffIdx < linkedScore->nstaves(); ++staffIdx) {
+            const TimeSig* ts = linkedScore->staff(staffIdx)->timeSig(m->tick());
+            if (ts && (!ts->sig().identical(m->timesig()) || ts->stretch() != Fraction(1, 1))) {
+                return fail(EditError::DEST_LOCAL_TIME_SIGNATURE);
+            }
+            if (m->isMeasureRepeatGroup(staffIdx)) {
+                return fail(EditError::CANNOT_SPLIT_MEASURE_REPEAT);
+            }
+        }
+        if (mergeFirstMeasure) {
+            for (Segment& segment : m->segments()) {
+                if (!segment.isChordRestType()) {
+                    continue;
+                }
+                for (track_idx_t track = 0; track < linkedScore->ntracks(); ++track) {
+                    ChordRest* cr = toChordRest(segment.element(track));
+                    if (cr && cr->tuplet()) {
+                        return fail(EditError::DEST_TUPLET);
+                    }
+                }
+            }
+        }
+    }
+
+    // Store the destination context before inserting or shortening any bars.
+    std::unique_ptr<TimeSig> resume(Factory::createTimeSig(score->dummy()));
+    if (before) {
+        const TimeSig* ts = score->staff(0)->timeSig(before->tick());
+        if (ts) {
+            resume.reset(Factory::copyTimeSig(*ts));
+        } else {
+            resume->setSig(before->timesig());
+        }
+    }
+    if (mergeFirstMeasure) {
+        score->deselectAll();
+        const Fraction meter = destinationOffset.isNotZero() && adjustedLength == destinationMeasure->timesig()
+                               ? destinationMeasure->timesig() : fragmentMeter(adjustedLength, measures.front().signature->sig());
+        std::unique_ptr<TimeSig> signature(Factory::copyTimeSig(*measures.front().signature));
+        if (!meter.identical(signature->sig())) {
+            signature->setSig(meter);
+        }
+        for (Score* linkedScore : score->scoreList()) {
+            Measure* m = linkedScore->tick2measure(destinationMeasure->tick());
+            m->undoChangeProperty(Pid::TIMESIG_NOMINAL, meter);
+            setInsertedTimeSignature(linkedScore, m, *signature);
+        }
+        if (!resizePasteMeasure(score, destinationMeasure, adjustedLength)) {
+            tx.fail();
+            return;
+        }
+    }
+
+    Measure* firstInserted = nullptr;
+    Fraction remaining = duration - (mergeFirstMeasure ? firstMeasureDuration : Fraction(0, 1));
+    for (size_t i = mergeFirstMeasure ? 1 : 0; i < measures.size(); ++i) {
+        const Fraction length = std::min(remaining, measures[i].ticks - (i == 0 ? sourceOffset : Fraction(0, 1)));
+        std::unique_ptr<TimeSig> signature(Factory::copyTimeSig(*measures[i].signature));
+        const Fraction meter = fragmentMeter(length, signature->sig());
+        if (!meter.identical(signature->sig())) {
+            signature->setSig(meter);
+        }
+        Score::InsertMeasureOptions options;
+        options.nominalTimeSig = meter;
+        options.actualDuration = length;
+        options.moveSignaturesClef = false;
+        options.moveStaffTypeChanges = false;
+        options.ignoreBarLines = true;
+        Measure* inserted = toMeasure(score->insertMeasure(ElementType::MEASURE, before, options));
+        if (!inserted) {
+            tx.fail();
+            return;
+        }
+        if (!firstInserted) {
+            firstInserted = inserted;
+        }
+        for (Score* linkedScore : score->scoreList()) {
+            setInsertedTimeSignature(linkedScore, linkedScore->tick2measure(inserted->tick()), *signature);
+        }
+        remaining -= length;
+    }
+    if (before) {
+        for (Score* linkedScore : score->scoreList()) {
+            setInsertedTimeSignature(linkedScore, linkedScore->tick2measure(before->tick()), *resume);
+        }
+    }
+    for (Score* linkedScore : score->scoreList()) {
+        linkedScore->updateTicksAndTimeSigMap();
+    }
+    Segment* start = mergeFirstMeasure ? destinationMeasure->undoGetSegmentR(SegmentType::ChordRest, destinationOffset)
+                     : firstInserted->first(SegmentType::ChordRest);
+    XmlReader content(staffData);
+    return pasteStaff(tx, score, content, start, destinationStaff);
 }
 
 void Paste::pasteSymbolList(Transaction& tx, Score* score, muse::ByteArray& data)

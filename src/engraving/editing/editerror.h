@@ -72,6 +72,9 @@ enum class EditError {
     NO_SPACE_FOR_TUPLET,
     TUPLET_NOTE_VALUE_TOO_SHORT,
     TUPLET_RATIO_NOT_POSSIBLE,
+    CANNOT_INSERT_WITH_TIME_SIGNATURES,
+    DEST_REPEAT_BARLINE,
+    DEST_BARLINE,
 };
 
 /// A stable identifier, suitable for storing in settings

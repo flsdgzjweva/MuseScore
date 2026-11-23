@@ -24,11 +24,13 @@
 #include "../types/types.h"
 
 #include "dom/score.h"
+#include "dom/barline.h"
 #include "dom/masterscore.h"
 #include "dom/part.h"
 #include "dom/excerpt.h"
 #include "dom/staff.h"
 #include "dom/segment.h"
+#include "dom/measure.h"
 
 #include "global/io/buffer.h"
 
@@ -217,8 +219,7 @@ void Writer::write(Score* score, XmlWriter& xml, WriteContext& ctx, compat::Writ
         const staff_idx_t firstStaffIdx = score->staffIdx(part);
         const staff_idx_t lastStaffIdx = firstStaffIdx + part->nstaves() - 1;
 
-        return (firstStaffIdx >= staffStart && firstStaffIdx < staffEnd)
-               || (lastStaffIdx >= staffStart && lastStaffIdx < staffEnd);
+        return firstStaffIdx < staffEnd && lastStaffIdx >= staffStart;
     };
 
     for (const Part* part : score->m_parts) {
@@ -310,6 +311,68 @@ muse::ByteArray Writer::writeStaffSelection(Score* score, const SelectionFilter&
         }
         writeSegments(xml, ctx, startTrack, endTrack, startSegment, endSegment, false, false);
         xml.endElement();
+    }
+
+    if (filter.isFiltered(ElementsSelectionFilterTypes::BARLINE)) {
+        xml.startElement("Barlines");
+        auto writeBarline = [&](const BarLine* barline, staff_idx_t staffIdx, const Fraction& tick, bool end) {
+            const BarLineType type = barline ? barline->barLineType() : BarLineType::NORMAL;
+            if (type == BarLineType::START_REPEAT || type == BarLineType::END_REPEAT || type == BarLineType::END_START_REPEAT) {
+                return;
+            }
+            const Staff* staff = score->staff(staffIdx);
+            const int from = barline ? barline->spanFrom() : staff->barLineFrom();
+            const int to = barline ? barline->spanTo() : staff->barLineTo();
+            const bool customSpan = from != staff->barLineFrom() || to != staff->barLineTo();
+            xml.tag("Barline", { { "offset", (tick - tickStart).toString() }, { "staff", staffIdx - staffStart },
+                                 { "type", int(type) }, { "end", int(end) }, { "customSpan", int(customSpan) },
+                                 { "from", from }, { "to", to }, { "visible", int(!barline || barline->visible()) } });
+        };
+        for (Measure* measure = startSegment->measure(); measure && measure->tick() < tickEnd; measure = measure->nextMeasure()) {
+            for (staff_idx_t staffIdx = staffStart; staffIdx < staffEnd; ++staffIdx) {
+                if (measure->endTick() <= tickEnd && !measure->repeatEnd()
+                    && (!measure->nextMeasure() || !measure->nextMeasure()->repeatStart())) {
+                    writeBarline(measure->endBarLine(staffIdx), staffIdx, measure->endTick(), true);
+                }
+                for (const Segment& segment : measure->segments()) {
+                    if (segment.segmentType() == SegmentType::BarLine && segment.tick() >= tickStart && segment.tick() < tickEnd) {
+                        if (const EngravingItem* item = segment.element(staffIdx * VOICES)) {
+                            writeBarline(toBarLine(item), staffIdx, segment.tick(), false);
+                        }
+                    }
+                }
+            }
+        }
+        xml.endElement();
+    }
+
+    // Barline repeats are measure properties, rather than segment annotations.
+    if (filter.isFiltered(ElementsSelectionFilterTypes::REPEAT_BARLINE)) {
+        xml.startElement("RepeatBarlines");
+        for (Measure* measure = startSegment->measure(); measure && measure->tick() < tickEnd; measure = measure->nextMeasure()) {
+            if (measure->repeatStart() && measure->tick() >= tickStart) {
+                xml.tag("Repeat", { { "offset", (measure->tick() - tickStart).toString() }, { "start", 1 } });
+            }
+            if (measure->repeatEnd() && measure->endTick() <= tickEnd) {
+                xml.tag("Repeat", { { "offset", (measure->endTick() - tickStart).toString() }, { "count", measure->repeatCount() } });
+            }
+        }
+        xml.endElement();
+    }
+    if (filter.isFiltered(ElementsSelectionFilterTypes::REPEAT_NAVIGATION)) {
+        for (Measure* measure = startSegment->measure(); measure && measure->tick() < tickEnd; measure = measure->nextMeasure()) {
+            for (EngravingItem* item : measure->el()) {
+                if ((!item->isMarker() && !item->isJump()) || item->staffIdx() < staffStart || item->staffIdx() >= staffEnd
+                    || measure->tick() < tickStart
+                    || (item->isJump() && measure->endTick() > tickEnd) || !filter.canSelect(item)) {
+                    continue;
+                }
+                xml.startElement("MeasureElement", { { "offset", (measure->tick() - tickStart).toString() },
+                                     { "endOffset", (measure->endTick() - tickStart).toString() } });
+                TWrite::writeItem(item, xml, ctx);
+                xml.endElement();
+            }
+        }
     }
 
     TWrite::writeScoreSpanners(score, staff2track(staffStart), staff2track(staffEnd), startSegment, endSegment, xml, ctx);

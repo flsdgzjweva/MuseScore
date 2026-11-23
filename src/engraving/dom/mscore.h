@@ -76,6 +76,10 @@ static constexpr int MAX_STAVES = 4;
 static constexpr char mimeSymbolFormat[]     = "application/musescore/symbol";
 static constexpr char mimeSymbolListFormat[] = "application/musescore/symbollist";
 static constexpr char mimeStaffListFormat[]  = "application/musescore/stafflist";
+static constexpr char mimeTimeSignatureMapFormat[] = "application/musescore/timesignaturemap";
+static constexpr char mimeTimeSignatureCandidateFormat[] = "application/musescore/timesignaturecandidate";
+static constexpr char mimeTimeSignatureAutomaticFormat[] = "application/musescore/timesignatureautomatic";
+static constexpr char mimeSelectionOriginFormat[] = "application/musescore/selectionorigin";
 
 static constexpr int INVALID_STRING_INDEX = -1; // no ordinal for a physical string (0 = topmost in instrument)
 static constexpr int INVALID_FRET_INDEX   = -1; // no ordinal for a fret

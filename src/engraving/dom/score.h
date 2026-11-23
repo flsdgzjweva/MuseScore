@@ -768,6 +768,8 @@ public:
     struct InsertMeasureOptions {
         InsertMeasureOptions() {}
 
+        Fraction nominalTimeSig;
+        Fraction actualDuration;
         bool createMeasureRests = false;
         bool moveSignaturesClef = true;
         bool needDeselectAll = true;

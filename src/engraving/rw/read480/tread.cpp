@@ -22,6 +22,10 @@
 
 #include "tread.h"
 
+#include "editing/editerror.h"
+#include "editing/transaction/transaction.h"
+#include "editing/transaction/transactionmanager.h"
+
 #include "iengravingconfiguration.h" // IWYU pragma: keep
 
 #include "../../types/typesconv.h"
@@ -657,6 +661,20 @@ void TRead::readScoreSpanners(Score* score, XmlReader& e, ReadContext& ctx)
                 continue;
             }
             if (ctx.pasteMode()) {
+                if (spanner->isVolta()) {
+                    auto isBoundary = [score](const Fraction& tick) {
+                        if (tick == score->endTick()) {
+                            return true;
+                        }
+                        Measure* measure = score->tick2measure(tick);
+                        return measure && measure->tick() == tick;
+                    };
+                    if (!isBoundary(spanner->tick()) || !isBoundary(spanner->tick2())) {
+                        delete spanner;
+                        score->transactionManager()->currentOrDummyTransaction().fail(EditError::DEST_REPEAT_BARLINE);
+                        return;
+                    }
+                }
                 score->undoAddElement(spanner);
             } else {
                 score->addSpanner(spanner);
