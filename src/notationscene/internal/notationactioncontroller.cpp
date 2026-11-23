@@ -43,6 +43,7 @@
 #include "notation/inotationnoteinput.h"
 #include "notation/inotationplayback.h" // IWYU pragma: keep
 #include "notation/inotationselection.h"
+#include "notation/inotationselectionfilter.h"
 #include "notation/inotationstyle.h"
 #include "notation/inotationundostack.h"
 #include "notation/inotationinteraction.h"
@@ -291,6 +292,16 @@ void NotationActionController::init()
 
     // editing commands
     registerCommand(COPY_COMMAND, &Interaction::copySelection);
+    registerCommand(INSERT_WITH_TIME_SIGNATURES_COMMAND, &Interaction::insertWithTimeSignatures);
+    registerCommand(TOGGLE_PASTE_TIME_SIGNATURES_COMMAND, [this]() {
+        auto interaction = currentNotationInteraction();
+        if (!interaction || interaction->isTextEditingStarted()) {
+            return;
+        }
+        auto filter = interaction->selectionFilter();
+        filter->setSelectionTypeFiltered(ElementsSelectionFilterTypes::TIME_SIGNATURE,
+                                         !filter->isSelectionTypeFiltered(ElementsSelectionFilterTypes::TIME_SIGNATURE));
+    });
     registerCommand(COPY_PASTE_SWAP_COMMAND, &Interaction::swapSelection);
     registerCommand(COPY_LYRICS_COMMAND, &Interaction::copyLyrics);
     registerCommand(CUT_COMMAND, &Controller::cutSelection);

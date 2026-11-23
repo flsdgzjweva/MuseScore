@@ -213,6 +213,8 @@
       "scope": "NOTATION_SELECTION",
       "shortcuts": [
         {"command": "command://notation/copy",  "sequences": ["Ctrl+C"]},
+        {"command": "command://notation/insert-with-time-signatures", "sequences": ["Ctrl+Alt+V"], "autorepeat": false},
+        {"command": "command://notation/toggle-paste-time-signatures", "sequences": ["Ctrl+Alt+Shift+T"], "autorepeat": false},
         {"command": "command://notation/copy-paste-swap",  "sequences": ["Ctrl+Shift+X"]},
         {"command": "command://notation/paste",  "sequences": ["Ctrl+V"]},
         {"command": "command://notation/paste-half",  "sequences": ["Ctrl+Shift+Q"]},

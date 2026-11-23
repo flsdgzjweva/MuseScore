@@ -64,6 +64,10 @@ target_sources(notation PRIVATE
 
     internal/excerptnotation.cpp
     internal/excerptnotation.h
+    internal/copiedrange.h
+    internal/copiedpassage.h
+    internal/copiedpassage.cpp
+    internal/timesignatureclipboard.h
     internal/igetscore.h
     internal/instrumentsrepository.cpp
     internal/instrumentsrepository.h

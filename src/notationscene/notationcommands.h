@@ -1531,6 +1531,8 @@ inline static const muse::rcommand::Command ADD_INTERVAL_MINUS_10_COMMAND("comma
 
 // editing commands
 inline static const muse::rcommand::Command COPY_COMMAND("command://notation/copy");
+inline static const muse::rcommand::Command INSERT_WITH_TIME_SIGNATURES_COMMAND("command://notation/insert-with-time-signatures");
+inline static const muse::rcommand::Command TOGGLE_PASTE_TIME_SIGNATURES_COMMAND("command://notation/toggle-paste-time-signatures");
 inline static const muse::rcommand::Command COPY_PASTE_SWAP_COMMAND("command://notation/copy-paste-swap");
 inline static const muse::rcommand::Command COPY_LYRICS_COMMAND("command://notation/copy-lyrics");
 inline static const muse::rcommand::Command CUT_COMMAND("command://notation/cut");

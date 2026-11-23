@@ -65,6 +65,20 @@ static const std::vector<CommandInfo> s_commandInfos = {
         Decoration(IconCode::Code::CUT)
     },
     CommandInfo{
+        INSERT_WITH_TIME_SIGNATURES_COMMAND,
+        TranslatableString("action", "Special Paste"),
+        TranslatableString("action", "Paste the copied passage using the Special Paste selection filter"),
+        InputSchema(),
+        Decoration()
+    },
+    CommandInfo{
+        TOGGLE_PASTE_TIME_SIGNATURES_COMMAND,
+        TranslatableString("action", "Toggle Time Signatures for Pasting"),
+        TranslatableString("action", "Include or exclude time signatures for pasting"),
+        InputSchema(),
+        Decoration(IconCode::Code::PASTE)
+    },
+    CommandInfo{
         PASTE_COMMAND,
         TranslatableString("action", "Past&e"),
         TranslatableString("action", "Paste the current notation element"),

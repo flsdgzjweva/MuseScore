@@ -20,6 +20,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 #include "notationselection.h"
+#include "copiedpassage.h"
 
 #include <QMimeData>
 
@@ -100,8 +101,35 @@ QMimeData* NotationSelection::qMimeData() const
 
     QMimeData* mimeData = new QMimeData();
     mimeData->setData(mimeType, score()->selection().mimeData().toQByteArray());
-
     return mimeData;
+}
+
+QMimeData* NotationSelection::qMimeDataForCopy() const
+{
+    std::unique_ptr<QMimeData> mimeData(qMimeData());
+    if (!mimeData) {
+        return nullptr;
+    }
+    if (isRange()) {
+        const bool includeMeters = score()->selectionFilter().isFiltered(ElementsSelectionFilterTypes::TIME_SIGNATURE);
+        const muse::ByteArray meters = score()->selection().timeSignatureMimeData();
+        if (meters.empty()) {
+            if (includeMeters) {
+                MScore::setError(MsError::DEST_LOCAL_TIME_SIGNATURE);
+                return nullptr;
+            }
+        } else {
+            mimeData->setData(mimeTimeSignatureCandidateFormat, meters.toQByteArray());
+            if (includeMeters) {
+                mimeData->setData(mimeTimeSignatureMapFormat, meters.toQByteArray());
+            }
+        }
+    }
+
+    if (isRange()) {
+        CopiedPassage::capture(score(), mimeData.get());
+    }
+    return mimeData.release();
 }
 
 EngravingItem* NotationSelection::element() const

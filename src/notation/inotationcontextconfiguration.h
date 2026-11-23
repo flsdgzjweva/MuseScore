@@ -22,6 +22,8 @@
 
 #pragma once
 
+#include <QtGlobal>
+
 #include "modularity/imoduleinterface.h"
 
 namespace mu::notation {

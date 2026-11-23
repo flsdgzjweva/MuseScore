@@ -30,7 +30,10 @@ namespace mu::notation {
 class NotationSelectionFilter : public INotationSelectionFilter
 {
 public:
-    NotationSelectionFilter(const IGetScore* getScore, const std::function<void()>& selectionChangedCallback);
+    engraving::SelectionFilter filter() const override;
+    void setFilter(const engraving::SelectionFilter& filter) override;
+    NotationSelectionFilter(const IGetScore* getScore, const std::function<void()>& selectionChangedCallback,
+                            const std::function<void()>& timeSignaturesChangedCallback = {});
 
     bool isSelectionTypeFiltered(const engraving::SelectionFilterTypesVariant& variant) const override;
     void setSelectionTypeFiltered(const engraving::SelectionFilterTypesVariant& variant, bool filtered) override;
@@ -43,5 +46,6 @@ private:
 
     const IGetScore* m_getScore = nullptr;
     const std::function<void()> m_selectionChangedCallback;
+    const std::function<void()> m_timeSignaturesChangedCallback;
 };
 }

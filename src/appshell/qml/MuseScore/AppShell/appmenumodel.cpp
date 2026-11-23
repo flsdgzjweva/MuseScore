@@ -233,6 +233,7 @@ MenuItem* AppMenuModel::makeEditMenu()
         makeMenuItem(CUT_COMMAND),
         makeMenuItem(COPY_COMMAND),
         makeMenuItem(PASTE_COMMAND),
+        makeMenuItem(INSERT_WITH_TIME_SIGNATURES_COMMAND),
         makeMenuItem(PASTE_HALF_COMMAND),
         makeMenuItem(PASTE_DOUBLE_COMMAND),
         makeMenuItem(COPY_PASTE_SWAP_COMMAND),

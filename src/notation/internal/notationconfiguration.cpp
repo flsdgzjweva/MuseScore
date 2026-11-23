@@ -20,6 +20,11 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 #include "notationconfiguration.h"
+#include "selectionfilterserialization.h"
+
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 
 #include "engraving/dom/mscore.h"
 
@@ -75,6 +80,9 @@ static const Settings::Key USER_STYLES_PATH(module_name, "application/paths/mySt
 static const Settings::Key USER_MUSIC_FONTS_PATH(module_name, "application/paths/myMusicFonts");
 
 static const Settings::Key DEFAULT_NOTE_INPUT_METHOD(module_name, "score/defaultInputMethod");
+static const Settings::Key DEFAULT_SELECTION_FILTER(module_name, "score/selectionFilter/default");
+static const Settings::Key SELECTION_FILTER_PRESETS(module_name, "score/selectionFilter/presets");
+static const Settings::Key SPECIAL_PASTE_FILTER(module_name, "score/specialPasteFilter");
 
 static const Settings::Key ADD_ACCIDENTAL_ARTICULATIONS_DOTS_TO_NEXT_NOTE_ENTERED(module_name,
                                                                                   "score/addAccidentalDotsArticulationsToNextNoteEntered");
@@ -267,6 +275,18 @@ void NotationConfiguration::init()
     });
 
     settings()->setDefaultValue(DEFAULT_NOTE_INPUT_METHOD, Val(BY_NOTE_NAME_INPUT_METHOD));
+    settings()->setDefaultValue(DEFAULT_SELECTION_FILTER, Val("{}"));
+    settings()->setDefaultValue(SELECTION_FILTER_PRESETS, Val("[]"));
+    for (const Settings::Key& key : { DEFAULT_SELECTION_FILTER, SELECTION_FILTER_PRESETS }) {
+        settings()->valueChanged(key).onReceive(this, [this](const Val&) {
+            m_selectionFilterPreferencesChanged.notify();
+        });
+    }
+    settings()->setDefaultValue(SPECIAL_PASTE_FILTER, Val("current"));
+    settings()->valueChanged(SPECIAL_PASTE_FILTER).onReceive(this, [this](const Val&) {
+        m_specialPasteFilterChanged.notify();
+    });
+
     settings()->valueChanged(DEFAULT_NOTE_INPUT_METHOD).onReceive(this, [this](const Val&) {
         m_defaultNoteInputMethodChanged.notify();
     });
@@ -831,6 +851,64 @@ NoteInputMethod NotationConfiguration::defaultNoteInputMethod() const
 {
     std::string str = settings()->value(DEFAULT_NOTE_INPUT_METHOD).toString();
     return muse::key(NOTE_INPUT_METHOD_TO_STR, str, NoteInputMethod::BY_NOTE_NAME);
+}
+
+using namespace mu::notation::selectionfilterserialization;
+
+mu::engraving::SelectionFilter NotationConfiguration::defaultSelectionFilter() const
+{
+    return filterFromJson(QJsonDocument::fromJson(QByteArray::fromStdString(
+                                                      settings()->value(DEFAULT_SELECTION_FILTER).toString())).object());
+}
+
+void NotationConfiguration::setDefaultSelectionFilter(const mu::engraving::SelectionFilter& filter)
+{
+    settings()->setSharedValue(DEFAULT_SELECTION_FILTER,
+                               Val(QJsonDocument(filterToJson(filter)).toJson(QJsonDocument::Compact).toStdString()));
+}
+
+std::vector<SelectionFilterPreset> NotationConfiguration::selectionFilterPresets() const
+{
+    const QJsonArray list = QJsonDocument::fromJson(QByteArray::fromStdString(
+                                                        settings()->value(SELECTION_FILTER_PRESETS).toString())).array();
+    std::vector<SelectionFilterPreset> result;
+    for (const QJsonValue& value : list) {
+        const QJsonObject item = value.toObject();
+        const QString name = item.value("name").toString().trimmed();
+        if (!name.isEmpty()) {
+            result.push_back({ name.toStdString(), filterFromJson(item.value("filter").toObject()) });
+        }
+    }
+    return result;
+}
+
+void NotationConfiguration::setSelectionFilterPresets(const std::vector<SelectionFilterPreset>& presets)
+{
+    QJsonArray list;
+    for (const SelectionFilterPreset& preset : presets) {
+        list.append(QJsonObject { { "name", QString::fromStdString(preset.name) }, { "filter", filterToJson(preset.filter) } });
+    }
+    settings()->setSharedValue(SELECTION_FILTER_PRESETS, Val(QJsonDocument(list).toJson(QJsonDocument::Compact).toStdString()));
+}
+
+muse::async::Notification NotationConfiguration::selectionFilterPreferencesChanged() const
+{
+    return m_selectionFilterPreferencesChanged;
+}
+
+std::string NotationConfiguration::specialPasteFilter() const
+{
+    return settings()->value(SPECIAL_PASTE_FILTER).toString();
+}
+
+void NotationConfiguration::setSpecialPasteFilter(const std::string& filter)
+{
+    settings()->setSharedValue(SPECIAL_PASTE_FILTER, Val(filter));
+}
+
+muse::async::Notification NotationConfiguration::specialPasteFilterChanged() const
+{
+    return m_specialPasteFilterChanged;
 }
 
 void NotationConfiguration::setDefaultNoteInputMethod(NoteInputMethod method)

@@ -39,6 +39,7 @@
 #include <QRectF>
 #include <QRegularExpression>
 #include <QRegularExpressionMatch>
+#include <QScopedValueRollback>
 
 #include "defer.h"
 #include "ptrutils.h"
@@ -143,6 +144,8 @@
 #include "notationnoteinput.h"
 #include "notationselection.h"
 #include "notationselectionfilter.h"
+#include "timesignatureclipboard.h"
+#include "copiedpassage.h"
 #include "scorecallbacks.h"
 #include "inotationelements.h"
 
@@ -277,6 +280,8 @@ NotationInteraction::NotationInteraction(Notation* notation, INotationUndoStackP
 
     m_selectionFilter = std::make_shared<NotationSelectionFilter>(notation, [this]() {
         m_selection->notifyAboutSelectionChangedIfNeed();
+    }, [this]() {
+        updateCopiedSelection();
     });
 
     m_errorsController = std::make_shared<MScoreErrorsController>(iocContext());
@@ -303,6 +308,8 @@ NotationInteraction::NotationInteraction(Notation* notation, INotationUndoStackP
             notifyAboutNoteInputStateChanged();
         }
     });
+
+
 
     m_dragData.ed = mu::engraving::EditData(&m_scoreCallbacks);
 
@@ -333,6 +340,7 @@ void NotationInteraction::onScoreInited()
         return;
     }
 
+    score()->selectionFilter() = configuration()->defaultSelectionFilter();
     m_previewMeasure.setScore(score());
     m_scoreCallbacks.setScore(score());
 
@@ -4973,6 +4981,7 @@ void NotationInteraction::copySelection()
     }
 
     if (isTextEditingStarted()) {
+        m_copiedRange = {};
         m_editData.element->editCopy(m_editData);
         mu::engraving::TextEditData* ted = static_cast<mu::engraving::TextEditData*>(m_editData.getData(m_editData.element).get());
         if (!ted->selectedText.isEmpty()) {
@@ -4982,11 +4991,198 @@ void NotationInteraction::copySelection()
             QGuiApplication::clipboard()->setMimeData(mimeData);
         }
     } else {
-        QMimeData* mimeData = selection()->qMimeData();
+        QMimeData* mimeData = m_selection->qMimeDataForCopy();
         if (!mimeData) {
+            checkAndShowError();
             return;
         }
-        QGuiApplication::clipboard()->setMimeData(mimeData);
+        setSelectionClipboardData(mimeData);
+    }
+}
+
+void NotationInteraction::setSelectionClipboardData(QMimeData* data)
+{
+    QScopedValueRollback<bool> updating(m_updatingTimeSignaturePasteMode, true);
+    m_copiedRange = {};
+    const engraving::Selection& range = score()->selection();
+    if (range.isRange()) {
+        m_copiedRange = CopiedRange(score(), data);
+    }
+    QGuiApplication::clipboard()->setMimeData(data);
+    if (data->hasFormat(mimeTimeSignatureCandidateFormat)) {
+        m_selectionFilter->setSelectionTypeFiltered(ElementsSelectionFilterTypes::TIME_SIGNATURE,
+                                                    data->hasFormat(mimeTimeSignatureMapFormat));
+    }
+}
+
+void NotationInteraction::updateCopiedSelection()
+{
+    if (m_updatingTimeSignaturePasteMode || isTextEditingStarted()) {
+        return;
+    }
+    const QMimeData* data = QGuiApplication::clipboard()->mimeData();
+    const bool includeMeters = m_selectionFilter->isSelectionTypeFiltered(ElementsSelectionFilterTypes::TIME_SIGNATURE);
+    if (m_copiedRange.matches(score(), data)) {
+        copySelection();
+    } else if (data && data->hasFormat(mimeTimeSignatureCandidateFormat)) {
+        QGuiApplication::clipboard()->setMimeData(TimeSignatureClipboard::withMode(data, includeMeters));
+    }
+}
+
+void NotationInteraction::insertWithTimeSignatures()
+{
+    if (!isTextEditingStarted()) {
+        pasteWithRepeatResolution(Fraction(1, 1), true);
+    }
+}
+
+void NotationInteraction::pasteWithRepeatResolution(const Fraction& scale, bool specialPaste)
+{
+    const QMimeData* clipboard = QGuiApplication::clipboard()->mimeData();
+    if (!clipboard) {
+        return;
+    }
+    const bool canInsertMeters = clipboard->hasFormat(mimeTimeSignatureCandidateFormat) || clipboard->hasFormat(mimeTimeSignatureMapFormat);
+    bool includeMeters = m_selectionFilter->isSelectionTypeFiltered(ElementsSelectionFilterTypes::TIME_SIGNATURE) && canInsertMeters;
+    std::unique_ptr<QMimeData> input;
+    if (canInsertMeters || clipboard->hasFormat(mimeStaffListFormat)) {
+        input.reset(TimeSignatureClipboard::withMode(clipboard, includeMeters));
+    }
+    if (specialPaste && input && clipboard->hasFormat(mimeStaffListFormat)) {
+        SelectionFilter filter = score()->selectionFilter();
+        const std::string choice = configuration()->specialPasteFilter();
+        bool foundPreset = false;
+        if (choice == "all") {
+            filter.setFiltered(VoicesSelectionFilterTypes::ALL, true);
+            filter.setFiltered(NotesInChordSelectionFilterTypes::ALL, true);
+            filter.setFiltered(ElementsSelectionFilterTypes::ALL, true);
+            filter.setIncludeSingleNotes(true);
+        } else {
+            for (const SelectionFilterPreset& preset : configuration()->selectionFilterPresets()) {
+                if (choice == "preset:" + preset.name) {
+                    filter = preset.filter;
+                    foundPreset = true;
+                    break;
+                }
+            }
+            if (!foundPreset) {
+                filter.setFiltered(ElementsSelectionFilterTypes::TIME_SIGNATURE, true);
+            }
+        }
+        if (!CopiedPassage::applyFilter(iocContext(), input.get(), filter)) {
+            interactive()->warningSync(muse::trc("notation", "Copy the passage again"),
+                                       muse::trc("notation", "Special Paste is not available for this copied content. Select a passage of music and copy it again."));
+            return;
+        }
+        includeMeters = filter.isFiltered(ElementsSelectionFilterTypes::TIME_SIGNATURE) && canInsertMeters;
+        input.reset(TimeSignatureClipboard::withMode(input.get(), includeMeters));
+    }
+    const bool hasKeys = input && TimeSignatureClipboard::hasSingleStaffKeyChanges(input.get());
+    const bool hasBarlines = input && TimeSignatureClipboard::hasSingleStaffBarlines(input.get());
+    if (hasKeys || hasBarlines) {
+        ChordRest* target = score()->selection().isRange() ? score()->selection().firstChordRest() : score()->getSelectedChordRest();
+        const Fraction tick = target ? target->tick() : Fraction(0, 1);
+        size_t pitchedStaves = 0;
+        for (Staff* staff : score()->staves()) {
+            pitchedStaves += staff->isPitchedStaff(tick) ? 1 : 0;
+        }
+        if ((hasKeys && pitchedStaves > 1) || (hasBarlines && score()->nstaves() > 1)) {
+            static constexpr int DESTINATION_ONLY = int(IInteractive::Button::CustomButton) + 1;
+            static constexpr int ALL_STAVES = int(IInteractive::Button::CustomButton) + 2;
+            static constexpr int WITHOUT_MARKINGS = int(IInteractive::Button::CustomButton) + 3;
+            const std::string title = hasKeys && hasBarlines ? muse::trc("notation", "Paste key signatures and barlines")
+                                      : hasKeys ? muse::trc("notation", "Paste key signatures") : muse::trc("notation", "Paste barlines");
+            const std::string omitLabel = hasKeys && hasBarlines ? muse::trc("notation", "Paste without key signatures and barlines")
+                                          : hasKeys ? muse::trc("notation", "Paste without key signatures")
+                                          : muse::trc("notation", "Paste without barlines");
+            const IInteractive::Result result = interactive()->questionSync(
+                title,
+                "",
+                { interactive()->buttonData(IInteractive::Button::Cancel),
+                  { DESTINATION_ONLY, muse::trc("notation", "Apply to pasted staff") },
+                  { ALL_STAVES, hasBarlines ? muse::trc("notation", "Apply to all staves")
+                                           : muse::trc("notation", "Apply to all pitched staves") },
+                  { WITHOUT_MARKINGS, omitLabel } },
+                int(IInteractive::Button::Cancel));
+            if (result.isButton(IInteractive::Button::Cancel)) {
+                return;
+            }
+            if (!TimeSignatureClipboard::setStaffScope(input.get(), result.isButton(ALL_STAVES), result.isButton(WITHOUT_MARKINGS))) {
+                return;
+            }
+        }
+    }
+    const Selection original = score()->selection();
+    const Fraction originalStart = original.isRange() ? original.tickStart() : Fraction(0, 1);
+    const Fraction originalEnd = original.isRange() ? original.tickEnd() : Fraction(0, 1);
+    auto restoreDestination = [this, &original, originalStart, originalEnd]() {
+        score()->selection().clear();
+        if (original.isRange()) {
+            score()->selection().setRangeTicks(originalStart, originalEnd, original.staffStart(), original.staffEnd(),
+                                               original.startBox(), original.endBox());
+            score()->selection().updateSelectedElements();
+        } else {
+            for (EngravingItem* item : original.elements()) {
+                score()->selection().add(item);
+            }
+        }
+        score()->setSelectionChanged(true);
+        m_selection->notifyAboutSelectionChangedIfNeed();
+    };
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        startEdit(specialPaste ? TranslatableString("undoableAction", "Special paste")
+                  : TranslatableString("undoableAction", "Paste"));
+        QMimeDataAdapter data(input ? input.get() : clipboard);
+        const bool succeeded = Paste::paste(score()->transactionManager()->currentOrDummyTransaction(), score(), &data, nullptr, scale);
+        m_editData.element = nullptr;
+        if (succeeded) {
+            apply();
+            if (!includeMeters) {
+                if (EngravingItem* pastedElement = selection()->element()) {
+                    selectAndStartEditIfNeeded(pastedElement);
+                }
+            }
+            checkAndShowError();
+            return;
+        }
+        const MsError error = MScore::_error;
+        rollback();
+        restoreDestination();
+        if ((error != MsError::DEST_REPEAT_BARLINE && error != MsError::DEST_BARLINE) || attempt == 2 || !input) {
+            MScore::setError(error);
+            checkAndShowError();
+            return;
+        }
+        MScore::setError(MsError::MS_NO_ERROR);
+        const bool barlineConflict = error == MsError::DEST_BARLINE;
+        static constexpr int WITHOUT_MARKINGS = int(IInteractive::Button::CustomButton) + 1;
+        static constexpr int WITH_METERS = int(IInteractive::Button::CustomButton) + 2;
+        IInteractive::ButtonDatas buttons {
+            interactive()->buttonData(IInteractive::Button::Cancel),
+            { WITHOUT_MARKINGS, barlineConflict ? muse::trc("notation", "Paste without barline styles")
+              : muse::trc("notation", "Paste without repeat markings") }
+        };
+        const bool canPreserveMeters = canInsertMeters && scale == Fraction(1, 1) && !input->hasFormat(mimeTimeSignatureMapFormat);
+        if (canPreserveMeters) {
+            buttons.push_back({ WITH_METERS, muse::trc("notation", "Paste with time signatures") });
+        }
+        const IInteractive::Result result = interactive()->warningSync(
+            barlineConflict ? muse::trc("notation", "Barlines do not match the destination")
+            : muse::trc("notation", "Repeat markings do not match the destination"),
+            barlineConflict ? muse::trc("notation", "A copied barline would fall inside a destination measure. Choose how to paste this passage.")
+            : muse::trc("notation", "A copied repeat marking would fall inside a destination measure. Choose how to paste this passage."),
+            buttons, int(IInteractive::Button::Cancel));
+        if (result.isButton(WITHOUT_MARKINGS)) {
+            if (!(barlineConflict ? TimeSignatureClipboard::removeBarlineStyles(input.get())
+                  : TimeSignatureClipboard::removeRepeatMarkings(input.get()))) {
+                return;
+            }
+        } else if (result.isButton(WITH_METERS) && canPreserveMeters) {
+            input.reset(TimeSignatureClipboard::withMode(input.get(), true));
+            includeMeters = true;
+        } else {
+            return;
+        }
     }
 }
 
@@ -5105,28 +5301,14 @@ void NotationInteraction::copyLyrics()
 
 void NotationInteraction::pasteSelection(const Fraction& scale)
 {
-    startEdit(TranslatableString("undoableAction", "Paste"));
-
-    bool succeeded = true;
     if (isTextEditingStarted()) {
+        startEdit(TranslatableString("undoableAction", "Paste"));
         pasteIntoTextEdit();
-    } else {
-        const QMimeData* mimeData = QGuiApplication::clipboard()->mimeData();
-        QMimeDataAdapter ma(mimeData);
-        succeeded = Paste::paste(score()->transactionManager()->currentOrDummyTransaction(), score(), &ma, nullptr, scale);
-        m_editData.element = nullptr;
-    }
-
-    if (succeeded) {
         apply();
-        if (EngravingItem* pastedElement = selection()->element()) {
-            selectAndStartEditIfNeeded(pastedElement);
-        }
-    } else {
-        rollback();
+        checkAndShowError();
+        return;
     }
-
-    checkAndShowError();
+    pasteWithRepeatResolution(scale, false);
 }
 
 void NotationInteraction::pasteIntoTextEdit()
