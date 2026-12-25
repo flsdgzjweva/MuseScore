@@ -96,6 +96,16 @@ Item {
                     onClicked: elementsModel.applyPreset("default")
                 }
 
+                CheckBox {
+                    width: parent.width
+                    enabled: elementsModel.enabled
+                    text: qsTrc("notation", "All (Notation + System)")
+                    checked: elementsModel.currentPresetId === "all"
+                    navigation.panel: presetsSection.navigation
+                    navigation.row: 1
+                    onClicked: elementsModel.applyPreset("all")
+                }
+
                 Repeater {
                     model: elementsModel.presets.slice(0, 4)
                     delegate: CheckBox {
@@ -106,7 +116,7 @@ Item {
                         text: modelData.text
                         checked: elementsModel.currentPresetId === modelData.value
                         navigation.panel: presetsSection.navigation
-                        navigation.row: index + 1
+                        navigation.row: index + 2
                         onClicked: elementsModel.applyPreset(modelData.value)
                     }
                 }
@@ -122,7 +132,7 @@ Item {
                     icon: IconCode.MENU_THREE_DOTS
                     toolTipTitle: qsTrc("notation", "More selection filter presets")
                     navigation.panel: presetsSection.navigation
-                    navigation.row: 5
+                    navigation.row: 6
                     navigation.accessible.name: qsTrc("notation", "More selection filter presets")
                     onClicked: {
                         morePresets.openPolicies = 0

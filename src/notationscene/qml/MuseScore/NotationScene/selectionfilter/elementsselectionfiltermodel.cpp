@@ -186,6 +186,16 @@ QVariantList ElementsSelectionFilterModel::presets() const
     return result;
 }
 
+static SelectionFilter allSelectionFilter()
+{
+    SelectionFilter filter;
+    filter.setFiltered(VoicesSelectionFilterTypes::ALL, true);
+    filter.setFiltered(NotesInChordSelectionFilterTypes::ALL, true);
+    filter.setFiltered(ElementsSelectionFilterTypes::ALL, true);
+    filter.setIncludeSingleNotes(true);
+    return filter;
+}
+
 QString ElementsSelectionFilterModel::currentPresetId() const
 {
     const auto filter = currentNotationSelectionFilter();
@@ -193,6 +203,9 @@ QString ElementsSelectionFilterModel::currentPresetId() const
         return "default";
     }
     const SelectionFilter current = filter->filter();
+    if (m_lastPresetId == "all" && current == allSelectionFilter()) {
+        return "all";
+    }
     for (const SelectionFilterPreset& preset : configuration()->selectionFilterPresets()) {
         if (m_lastPresetId == "preset:" + QString::fromStdString(preset.name) && current == preset.filter) {
             return m_lastPresetId;
@@ -200,6 +213,9 @@ QString ElementsSelectionFilterModel::currentPresetId() const
     }
     if (current == configuration()->defaultSelectionFilter()) {
         return "default";
+    }
+    if (current == allSelectionFilter()) {
+        return "all";
     }
     for (const SelectionFilterPreset& preset : configuration()->selectionFilterPresets()) {
         if (current == preset.filter) {
@@ -218,6 +234,9 @@ void ElementsSelectionFilterModel::applyPreset(const QString& id)
     if (id == "default") {
         m_lastPresetId = id;
         filter->setFilter(configuration()->defaultSelectionFilter());
+    } else if (id == "all") {
+        m_lastPresetId = id;
+        filter->setFilter(allSelectionFilter());
     } else if (id.startsWith("preset:")) {
         for (const SelectionFilterPreset& preset : configuration()->selectionFilterPresets()) {
             if (QString::fromStdString(preset.name) == id.mid(7)) {

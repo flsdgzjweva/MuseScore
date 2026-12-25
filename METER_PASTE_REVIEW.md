@@ -31,14 +31,16 @@ Keep that test-data directory separate from the official installation's data. Na
 2. Select a whole destination measure and use Special Paste: the copied passage inserts before it.
 3. Select a note/rest or part of a destination measure and use Special Paste: the prefix is preserved, the first copied fragment replaces the rest of that first destination bar, and subsequent copied measures insert at their own barlines.
 4. Check the printed meter matches the resulting duration and use Undo/Redo.
-5. In the Selection filter, Time signatures controls normal Paste. Preferences > Note input > Special Paste chooses the current filter plus time signatures, All, or a named preset honored exactly.
+5. The Selection filter always shows Default and All (Notation + System), followed by the first four saved presets. All includes voices, chord notes, single notes, barlines and time signatures. Time signatures controls normal Paste. Preferences > Note input > Special Paste chooses the current filter plus time signatures, All, or a named preset honored exactly.
 6. Try copied key signatures with transposing instruments in written and Concert pitch views. For single-staff keys/barlines, try both scope choices. Repeat barlines affect score-wide playback.
 
 Defaults: Special Paste is Ctrl+Alt+V on Windows/Linux and Command+Option+V on macOS through Qt's portable modifier mapping. Toggle Time signatures is Ctrl+Alt+Shift+T / Command+Option+Shift+T to avoid the common Linux terminal binding. Both actions can be remapped in Preferences.
 
 ## Validation and limits
 
-Validation results for this port are being collected. Test setup and coverage are described in `tools/meter-paste-tests/README.md`. The supplemental harness is not yet part of standard project CTest targets. Native Windows, macOS and Linux GUI builds still require validation for this review candidate.
+The Linux GCC 14 engraving build passed, together with 32 editing/clipboard/compatibility tests and two Qt 6.11.2 QML startup tests. Compiler checks also passed for the changed notation, selection-filter, preferences and menu integration. The 50 changed C++ source/header files pass the repository-pinned Uncrustify 0.74.0 check. Test setup and coverage are described in `tools/meter-paste-tests/README.md`. The supplemental harness is not yet part of standard project CTest targets.
+
+A Windows x64 development build completed successfully in the fork’s GitHub Actions. A replacement build is being prepared with the restored top-level All preset. Full Windows GUI use and native macOS/Linux application builds still need manual validation; neither the isolated QML checks nor a successful compilation replaces that testing.
 
 Local meters, affected destination tuplets and excerpt insertion have restrictions. Larger orchestral selections, linked parts, cross-staff notation, uncommon barline spans, navigation labels and save/reopen behavior need broader native testing.
 
