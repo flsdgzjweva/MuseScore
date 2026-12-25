@@ -124,7 +124,7 @@ Item {
                 FlatButton {
                     id: morePresetsButton
                     visible: elementsModel.presets.length > 4
-                    anchors.right: parent.right
+                    anchors.horizontalCenter: parent.horizontalCenter
                     width: 24
                     height: contentColumn.buttonHeight
                     enabled: elementsModel.enabled
