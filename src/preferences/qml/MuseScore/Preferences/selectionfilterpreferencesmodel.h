@@ -49,7 +49,9 @@ public:
     QString errorMessage() const;
 
     Q_INVOKABLE void setSelected(int row, bool selected);
+    Q_INVOKABLE void clearAll();
     Q_INVOKABLE void choosePreset(const QString& name);
+    Q_INVOKABLE void movePreset(int direction);
     Q_INVOKABLE bool savePreset(const QString& name);
     Q_INVOKABLE void deletePreset();
     Q_INVOKABLE void saveAsDefault();

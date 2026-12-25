@@ -22,6 +22,7 @@
 #include "selectionfilterpreferencesmodel.h"
 
 #include <algorithm>
+#include <iterator>
 #include "translation.h"
 
 using namespace mu::preferences;
@@ -145,6 +146,37 @@ void SelectionFilterPreferencesModel::notifyFilterChanged()
     emit dataChanged(index(0), index(rowCount() - 1), { SelectedRole });
     emit currentPresetChanged();
     setError({});
+}
+
+void SelectionFilterPreferencesModel::clearAll()
+{
+    m_filter.setFiltered(VoicesSelectionFilterTypes::ALL, false);
+    m_filter.setFiltered(NotesInChordSelectionFilterTypes::ALL, false);
+    m_filter.setFiltered(ElementsSelectionFilterTypes::ALL, false);
+    m_filter.setIncludeSingleNotes(false);
+    emit dataChanged(index(0), index(rowCount() - 1), { SelectedRole });
+    setError({});
+}
+
+void SelectionFilterPreferencesModel::movePreset(int direction)
+{
+    if (m_currentPresetName.isEmpty() || (direction != -1 && direction != 1)) {
+        return;
+    }
+    auto presets = configuration()->selectionFilterPresets();
+    auto current = std::find_if(presets.begin(), presets.end(), [this](const SelectionFilterPreset& preset) {
+        return QString::fromStdString(preset.name) == m_currentPresetName;
+    });
+    if (current == presets.end()) {
+        return;
+    }
+    const auto next = std::distance(presets.begin(), current) + direction;
+    if (next < 0 || static_cast<size_t>(next) >= presets.size()) {
+        return;
+    }
+    std::iter_swap(current, presets.begin() + next);
+    configuration()->setSelectionFilterPresets(presets);
+    emit presetsChanged();
 }
 
 void SelectionFilterPreferencesModel::choosePreset(const QString& name)

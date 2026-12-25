@@ -261,6 +261,8 @@ PreferencesPage {
             }
 
             ComboBoxWithTitle {
+                id: presetConfigurationSelector
+
                 title: qsTrc("preferences", "Edit configuration:")
                 model: filterPreferences.presets
                 currentIndex: indexOfValue(filterPreferences.currentPresetName)
@@ -272,6 +274,35 @@ PreferencesPage {
                 }
             }
 
+            Row {
+                spacing: 8
+
+                FlatButton {
+                    text: qsTrc("preferences", "Move up")
+                    enabled: presetConfigurationSelector.currentIndex > 1
+                    navigation.panel: filterDefaultsSection.navigation
+                    navigation.row: 1
+                    navigation.column: 0
+                    onClicked: filterPreferences.movePreset(-1)
+                }
+                FlatButton {
+                    text: qsTrc("preferences", "Move down")
+                    enabled: presetConfigurationSelector.currentIndex > 0
+                             && presetConfigurationSelector.currentIndex < filterPreferences.presets.length - 1
+                    navigation.panel: filterDefaultsSection.navigation
+                    navigation.row: 1
+                    navigation.column: 1
+                    onClicked: filterPreferences.movePreset(1)
+                }
+            }
+
+            StyledTextLabel {
+                width: parent.width
+                horizontalAlignment: Text.AlignLeft
+                wrapMode: Text.WordWrap
+                text: qsTrc("preferences", "The first four saved presets appear in the Selection filter panel. Move frequently used presets to the top.")
+            }
+
             TextInputField {
                 id: presetNameField
                 width: 320
@@ -280,7 +311,7 @@ PreferencesPage {
                 maximumLength: 60
                 navigation.name: "SelectionFilterPresetName"
                 navigation.panel: filterDefaultsSection.navigation
-                navigation.row: 1
+                navigation.row: 2
                 navigation.accessible.name: qsTrc("preferences", "Preset name")
             }
 
@@ -290,7 +321,7 @@ PreferencesPage {
                 FlatButton {
                     text: qsTrc("preferences", "Save preset")
                     navigation.panel: filterDefaultsSection.navigation
-                    navigation.row: 2
+                    navigation.row: 3
                     navigation.column: 0
                     onClicked: filterPreferences.savePreset(presetNameField.inputField.text)
                 }
@@ -298,7 +329,7 @@ PreferencesPage {
                     text: qsTrc("preferences", "Delete preset")
                     enabled: filterPreferences.currentPresetName !== ""
                     navigation.panel: filterDefaultsSection.navigation
-                    navigation.row: 2
+                    navigation.row: 3
                     navigation.column: 1
                     onClicked: filterPreferences.deletePreset()
                 }
@@ -310,14 +341,14 @@ PreferencesPage {
                 FlatButton {
                     text: qsTrc("preferences", "Save as default")
                     navigation.panel: filterDefaultsSection.navigation
-                    navigation.row: 3
+                    navigation.row: 4
                     navigation.column: 0
                     onClicked: filterPreferences.saveAsDefault()
                 }
                 FlatButton {
                     text: qsTrc("preferences", "Reset defaults")
                     navigation.panel: filterDefaultsSection.navigation
-                    navigation.row: 3
+                    navigation.row: 4
                     navigation.column: 1
                     onClicked: filterPreferences.resetDefaults()
                 }
@@ -329,6 +360,13 @@ PreferencesPage {
                 text: filterPreferences.errorMessage
                 horizontalAlignment: Text.AlignLeft
                 wrapMode: Text.WordWrap
+            }
+
+            FlatButton {
+                text: qsTrc("preferences", "Clear all")
+                navigation.panel: filterDefaultsSection.navigation
+                navigation.row: 5
+                onClicked: filterPreferences.clearAll()
             }
 
             Repeater {
@@ -353,7 +391,7 @@ PreferencesPage {
                         text: filterOptionRow.model.title
                         checked: filterOptionRow.model.isSelected
                         navigation.panel: filterDefaultsSection.navigation
-                        navigation.row: filterOptionRow.index + 4
+                        navigation.row: filterOptionRow.index + 6
                         onClicked: filterPreferences.setSelected(filterOptionRow.index, !checked)
                     }
                 }
