@@ -70,7 +70,7 @@ void SelectionFilterPreferencesModel::load()
         QT_TRANSLATE_NOOP("notation", "Grace notes"), QT_TRANSLATE_NOOP("notation", "Time signatures"), QT_TRANSLATE_NOOP("notation",
                                                                                                                           "Key signatures"),
         QT_TRANSLATE_NOOP("notation", "Repeat barlines"), QT_TRANSLATE_NOOP("notation", "Repeat brackets"), QT_TRANSLATE_NOOP("notation",
-                                                                                                                             "Repeat navigation markings"),
+                                                                                                                              "Repeat navigation markings"),
         QT_TRANSLATE_NOOP("notation", "Tempo markings"),
         QT_TRANSLATE_NOOP("notation", "Instrument changes"), QT_TRANSLATE_NOOP("notation", "Barlines")
     };

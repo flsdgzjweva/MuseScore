@@ -528,7 +528,7 @@ void TWrite::writeScoreSpanners(const Score* score, XmlWriter& xml, WriteContext
             if (s->tick() < range.startMeasure->tick() || s->tick2() > end
                 || s->staffIdx() < range.startStaffIdx || s->staffIdx() >= range.endStaffIdx
                 || (s->track2() != muse::nidx && (s->track2() / VOICES < range.startStaffIdx
-                                               || s->track2() / VOICES >= range.endStaffIdx))) {
+                                                  || s->track2() / VOICES >= range.endStaffIdx))) {
                 continue;
             }
         }

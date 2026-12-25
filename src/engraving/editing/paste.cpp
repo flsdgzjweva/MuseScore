@@ -875,7 +875,7 @@ static bool resizePasteMeasure(Score* score, Measure* measure, const Fraction& l
     for (Score* linked : score->scoreList()) {
         if (diff < Fraction(0, 1)) {
             EditStaveSharing::removeStaveSharingStatesOnRemoveTime(linked->transactionManager()->currentOrDummyTransaction(),
-                                                                  linked, shiftTick, shiftTick - diff);
+                                                                   linked, shiftTick, shiftTick - diff);
         }
         linked->undo(new InsertTime(linked, shiftTick, diff));
         linked->undo(new ChangeMeasureLen(linked->tick2measure(measureTick), length));

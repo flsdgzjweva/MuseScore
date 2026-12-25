@@ -582,8 +582,8 @@ private:
     void setSelectionClipboardData(MimeData data);
     void updateCopiedSelection();
     void pasteWithRepeatResolution(const Fraction& scale, bool specialPaste);
-    void pastePreparedData(const Fraction& scale, bool specialPaste, std::shared_ptr<MimeData> input,
-                           bool canInsertMeters, bool includeMeters, int attempt = 0);
+    void pastePreparedData(const Fraction& scale, bool specialPaste, std::shared_ptr<MimeData> input, bool canInsertMeters,
+                           bool includeMeters, int attempt = 0);
 
     CopiedRange m_copiedRange;
     bool m_updatingTimeSignaturePasteMode = false;

@@ -513,7 +513,8 @@ void Read480::pasteStaff(Transaction& tx, XmlReader& e, Segment* dst, staff_idx_
                         for (Staff* staff : score->staff(staffIdx)->staffList()) {
                             Score* linked = staff->score();
                             Measure* target = linked->tick2measure(measure->tick());
-                            if (!target || (end && (target->repeatEnd() || (target->nextMeasure() && target->nextMeasure()->repeatStart())))) {
+                            if (!target
+                                || (end && (target->repeatEnd() || (target->nextMeasure() && target->nextMeasure()->repeatStart())))) {
                                 continue;
                             }
                             Segment* segment = target->undoGetSegment(end ? SegmentType::EndBarLine : SegmentType::BarLine, tick);

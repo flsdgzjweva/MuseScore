@@ -31,7 +31,7 @@ namespace mu::notation {
 // Rewrite clipboard XML with the framework parser, preserving text and escaping
 // attributes. A scope of -1 keeps the original staff-scope attributes.
 inline muse::ByteArray rewriteClipboardXml(const muse::ByteArray& input,
-                                          std::initializer_list<muse::AsciiStringView> omitted = {}, int scope = -1)
+                                           std::initializer_list<muse::AsciiStringView> omitted = {}, int scope = -1)
 {
     muse::XmlStreamReader reader(input);
     std::string output;

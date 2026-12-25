@@ -49,7 +49,6 @@ ElementsSelectionFilterModel::ElementsSelectionFilterModel(QObject* parent)
         item->setEnabled(true);
         m_repeatOptions.append(item);
     }
-
 }
 
 void ElementsSelectionFilterModel::loadTypes()

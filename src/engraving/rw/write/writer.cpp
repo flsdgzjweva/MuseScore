@@ -325,8 +325,8 @@ muse::ByteArray Writer::writeStaffSelection(Score* score, const SelectionFilter&
             const int to = barline ? barline->spanTo() : staff->barLineTo();
             const bool customSpan = from != staff->barLineFrom() || to != staff->barLineTo();
             xml.tag("Barline", { { "offset", (tick - tickStart).toString() }, { "staff", staffIdx - staffStart },
-                                 { "type", int(type) }, { "end", int(end) }, { "customSpan", int(customSpan) },
-                                 { "from", from }, { "to", to }, { "visible", int(!barline || barline->visible()) } });
+                        { "type", int(type) }, { "end", int(end) }, { "customSpan", int(customSpan) },
+                        { "from", from }, { "to", to }, { "visible", int(!barline || barline->visible()) } });
         };
         for (Measure* measure = startSegment->measure(); measure && measure->tick() < tickEnd; measure = measure->nextMeasure()) {
             for (staff_idx_t staffIdx = staffStart; staffIdx < staffEnd; ++staffIdx) {

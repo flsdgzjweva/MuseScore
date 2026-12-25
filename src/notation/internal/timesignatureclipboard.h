@@ -87,7 +87,7 @@ public:
     static bool removeRepeatMarkings(MimeData* data)
     {
         return replaceStaffData(data, rewriteClipboardXml(data->data(engraving::mimeStaffListFormat),
-                                                         { "RepeatBarlines", "Volta", "MeasureElement", "PlayCountText" }));
+                                                          { "RepeatBarlines", "Volta", "MeasureElement", "PlayCountText" }));
     }
 
 private:

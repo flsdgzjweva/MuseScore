@@ -71,5 +71,4 @@ inline mu::engraving::SelectionFilter filterFromJson(const muse::JsonObject& jso
     filter.setIncludeSingleNotes(json.value("includeSingleNotes", true).toBool());
     return filter;
 }
-
 }

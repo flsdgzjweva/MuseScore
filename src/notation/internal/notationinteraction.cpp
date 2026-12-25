@@ -293,8 +293,6 @@ NotationInteraction::NotationInteraction(Notation* notation, INotationUndoStackP
         }
     });
 
-
-
     m_dragData.ed = mu::engraving::EditData(&m_scoreCallbacks);
 
     m_scoreCallbacks.setNotationInteraction(this);
@@ -5129,7 +5127,8 @@ void NotationInteraction::setSelectionClipboardData(MimeData data)
 {
     const bool wasUpdating = m_updatingTimeSignaturePasteMode;
     m_updatingTimeSignaturePasteMode = true;
-    DEFER { m_updatingTimeSignaturePasteMode = wasUpdating; };
+    DEFER { m_updatingTimeSignaturePasteMode = wasUpdating;
+    };
     m_copiedRange = {};
     const engraving::Selection& range = score()->selection();
     if (range.isRange()) {
@@ -5182,7 +5181,8 @@ void NotationInteraction::pasteWithRepeatResolution(const Fraction& scale, bool 
     if (!clipboardData) {
         return;
     }
-    const bool canInsertMeters = clipboardData->hasFormat(mimeTimeSignatureCandidateFormat) || clipboardData->hasFormat(mimeTimeSignatureMapFormat);
+    const bool canInsertMeters = clipboardData->hasFormat(mimeTimeSignatureCandidateFormat) || clipboardData->hasFormat(
+        mimeTimeSignatureMapFormat);
     bool includeMeters = m_selectionFilter->isSelectionTypeFiltered(ElementsSelectionFilterTypes::TIME_SIGNATURE) && canInsertMeters;
     std::shared_ptr<MimeData> input = TimeSignatureClipboard::withMode(clipboardData.get(), includeMeters);
     if (specialPaste && input && clipboardData->hasFormat(mimeStaffListFormat)) {
@@ -5208,7 +5208,8 @@ void NotationInteraction::pasteWithRepeatResolution(const Fraction& scale, bool 
         }
         if (!CopiedPassage::applyFilter(iocContext(), input.get(), filter)) {
             interactive()->warning(muse::trc("notation", "Copy the passage again"),
-                                       muse::trc("notation", "Special Paste is not available for this copied content. Select a passage of music and copy it again."));
+                                   muse::trc("notation",
+                                             "Special Paste is not available for this copied content. Select a passage of music and copy it again."));
             return;
         }
         includeMeters = filter.isFiltered(ElementsSelectionFilterTypes::TIME_SIGNATURE) && canInsertMeters;
@@ -5241,7 +5242,7 @@ void NotationInteraction::pasteWithRepeatResolution(const Fraction& scale, bool 
                 { interactive()->buttonData(IInteractive::Button::Cancel),
                   { DESTINATION_ONLY, muse::trc("notation", "Apply to pasted staff") },
                   { ALL_STAVES, hasBarlines ? muse::trc("notation", "Apply to all staves")
-                                           : muse::trc("notation", "Apply to all pitched staves") },
+                    : muse::trc("notation", "Apply to all pitched staves") },
                   { WITHOUT_MARKINGS, omitLabel } },
                 int(IInteractive::Button::Cancel));
             question.onResolve(this, [this, input, scale, specialPaste, canInsertMeters, includeMeters,
@@ -5261,7 +5262,7 @@ void NotationInteraction::pasteWithRepeatResolution(const Fraction& scale, bool 
 }
 
 void NotationInteraction::pastePreparedData(const Fraction& scale, bool specialPaste, std::shared_ptr<MimeData> input,
-                                           bool canInsertMeters, bool includeMeters, int attempt)
+                                            bool canInsertMeters, bool includeMeters, int attempt)
 {
     const Selection original = score()->selection();
     const Fraction originalStart = original.isRange() ? original.tickStart() : Fraction(0, 1);
@@ -5283,9 +5284,9 @@ void NotationInteraction::pastePreparedData(const Fraction& scale, bool specialP
     const muse::Ret ret = m_undoStack->transaction(
         specialPaste ? TranslatableString("undoableAction", "Special paste") : TranslatableString("undoableAction", "Paste"),
         [&](Transaction& tx) {
-            Paste::paste(tx, score(), input.get(), nullptr, scale);
-            m_editData.element = nullptr;
-        });
+        Paste::paste(tx, score(), input.get(), nullptr, scale);
+        m_editData.element = nullptr;
+    });
     if (ret) {
         notifyAboutNotationChanged();
         if (!includeMeters) {
@@ -5318,7 +5319,8 @@ void NotationInteraction::pastePreparedData(const Fraction& scale, bool specialP
     auto warning = interactive()->warning(
         barlineConflict ? muse::trc("notation", "Barlines do not match the destination")
         : muse::trc("notation", "Repeat markings do not match the destination"),
-        barlineConflict ? muse::trc("notation", "A copied barline would fall inside a destination measure. Choose how to paste this passage.")
+        barlineConflict ? muse::trc("notation",
+                                    "A copied barline would fall inside a destination measure. Choose how to paste this passage.")
         : muse::trc("notation", "A copied repeat marking would fall inside a destination measure. Choose how to paste this passage."),
         buttons, int(IInteractive::Button::Cancel));
     warning.onResolve(this, [this, input, scale, specialPaste, canInsertMeters, includeMeters, attempt,
