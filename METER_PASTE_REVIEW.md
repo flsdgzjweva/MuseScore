@@ -32,6 +32,6 @@ Local meters, affected destination tuplets and excerpt insertion have restrictio
 
 ## Contribution provenance
 
-Substantial code and documentation assistance: OpenAI Codex. New commits use a generic prototype author and `Assisted-by: OpenAI Codex`; no contributor CLA has been signed by the assistant. Before any upstream submission, the human contributor should review and understand the changes, agree scope with maintainers, run the relevant native tests and follow MuseScore's AI policy and PR template.
+Substantial code and documentation assistance: OpenAI Codex. Feature commits use the contributor’s public GitHub username and GitHub noreply email, with `Assisted-by: OpenAI Codex`; no contributor CLA has been signed by the assistant. Before any upstream submission, the human contributor should review and understand the changes, agree scope with maintainers, run the relevant native tests and follow MuseScore's AI policy and PR template.
 
 This branch contains feature source, test code and this review guide. It does not include the private review website, screenshots, local configuration, user scores, compiled test app or personal build directories.
