@@ -40,7 +40,7 @@ Defaults: Special Paste is Ctrl+Alt+V on Windows/Linux and Command+Option+V on m
 
 The Linux GCC 14 engraving build passed, together with 32 editing/clipboard/compatibility tests and two Qt 6.11.2 QML startup tests. Compiler checks also passed for the changed notation, selection-filter, preferences and menu integration. The 50 changed C++ source/header files pass the repository-pinned Uncrustify 0.74.0 check. Test setup and coverage are described in `tools/meter-paste-tests/README.md`. The supplemental harness is not yet part of standard project CTest targets.
 
-The Windows x64 development build of `a14a417` completed successfully with the restored top-level All preset. Download its archive from [the successful fork build](https://github.com/flsdgzjweva/MuseScore/actions/runs/51819953231/artifacts/17861993390). Full Windows GUI use and native macOS/Linux application builds still need manual validation; neither the isolated QML checks nor a successful compilation replaces that testing.
+The Windows x64 development build of `1e80073` completed successfully with the restored top-level All preset and centered preset overflow button. Download its archive from [the successful fork build](https://github.com/flsdgzjweva/MuseScore/actions/runs/51822606584/artifacts/17863222410). Full Windows GUI use and native macOS/Linux application builds still need manual validation; neither the isolated QML checks nor a successful compilation replaces that testing.
 
 Local meters, affected destination tuplets and excerpt insertion have restrictions. Larger orchestral selections, linked parts, cross-staff notation, uncommon barline spans, navigation labels and save/reopen behavior need broader native testing.
 
