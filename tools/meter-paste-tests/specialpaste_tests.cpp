@@ -22,6 +22,7 @@
 #include <gtest/gtest.h>
 #include <array>
 #include <string>
+#include <tuple>
 #include "serialization/xmlstreamreader.h"
 #include "engraving/editing/editerror.h"
 
@@ -30,6 +31,7 @@
 #include "engraving/dom/barline.h"
 #include "engraving/dom/factory.h"
 #include "engraving/dom/instrument.h"
+#include "engraving/dom/harmony.h"
 #include "engraving/dom/part.h"
 #include "engraving/dom/keysig.h"
 #include "engraving/dom/note.h"
@@ -246,6 +248,153 @@ void setTestBarline(Score* score, Measure* measure, staff_idx_t staff, BarLineTy
     barline->undoChangeProperty(Pid::BARLINE_SPAN_TO, to);
     score->endCmd();
 }
+}
+
+namespace {
+std::string chordSymbolMeasure()
+{
+    const std::string first = "<Harmony><harmonyInfo><name>7</name><root>14</root></harmonyInfo></Harmony>";
+    const std::string second = "<Harmony><harmonyInfo><name>m</name><root>15</root></harmonyInfo></Harmony>";
+    return bar(timeSig(4, 4) + chord("quarter") + first + chord("quarter") + chord("quarter") + second + chord("quarter"));
+}
+
+void selectOnlyChordSymbols(Score* score)
+{
+    score->selectionFilter().setFiltered(VoicesSelectionFilterTypes::ALL, false);
+    score->selectionFilter().setFiltered(NotesInChordSelectionFilterTypes::ALL, false);
+    score->selectionFilter().setFiltered(ElementsSelectionFilterTypes::ALL, false);
+    score->selectionFilter().setIncludeSingleNotes(false);
+    score->selectionFilter().setFiltered(ElementsSelectionFilterTypes::CHORD_SYMBOL, true);
+}
+
+Harmony* harmonyAt(Score* score, const Fraction& tick, track_idx_t track)
+{
+    Measure* measure = score->tick2measure(tick);
+    Segment* segment = measure ? measure->findSegment(SegmentType::ChordRest, tick) : nullptr;
+    EngravingItem* item = segment ? segment->findAnnotation(ElementType::HARMONY, track, track) : nullptr;
+    return item ? toHarmony(item) : nullptr;
+}
+
+int clipboardHarmonyCount(const MimeData& data)
+{
+    muse::XmlStreamReader xml(data.data(mimeStaffListFormat));
+    int count = 0;
+    while (!xml.atEnd()) {
+        xml.readNext();
+        count += xml.isStartElement() && xml.name() == "Harmony";
+    }
+    EXPECT_FALSE(xml.isError());
+    return count;
+}
+}
+
+TEST(ChordSymbolCopy, NoVoicesCopiesSymbolsWithoutChangingDestinationMusic)
+{
+    auto source = read(chordSymbolMeasure(), 2);
+    ASSERT_TRUE(harmonyAt(source.get(), Fraction(1, 4), 4));
+    ASSERT_TRUE(harmonyAt(source.get(), Fraction(3, 4), 4));
+    harmonyAt(source.get(), Fraction(3, 4), 4)->setTrack(6);
+    selectOnlyChordSymbols(source.get());
+    auto data = copy(source.get(), Fraction(0, 1), Fraction(1, 1), 1, 2);
+    EXPECT_EQ(source->selection().elements(ElementType::HARMONY).size(), 2);
+    EXPECT_TRUE(source->selection().noteList().empty());
+    EXPECT_EQ(clipboardHarmonyCount(*data), 2);
+    EXPECT_EQ(std::string(data->data(mimeStaffListFormat).constChar()).find("<Chord>"), std::string::npos);
+    EXPECT_EQ(std::string(data->data(mimeStaffListFormat).constChar()).find("<Rest>"), std::string::npos);
+    data = TimeSignatureClipboard::withMode(data.get(), false);
+
+    auto destination = read(bar(timeSig(4, 4) + chord("quarter", 72)
+                                + "<Rest><durationType>quarter</durationType></Rest>" + notes(2, "quarter", 74))
+                            + bar(notes(4, "quarter", 80)), 2);
+    auto durationState = [&]() {
+        std::vector<std::tuple<const ChordRest*, Fraction, Fraction, track_idx_t, int> > state;
+        for (Measure* measure = destination->firstMeasure(); measure; measure = measure->nextMeasure()) {
+            for (const Segment& segment : measure->segments()) {
+                if (!segment.isChordRestType()) {
+                    continue;
+                }
+                for (track_idx_t track = 0; track < destination->ntracks(); ++track) {
+                    const ChordRest* cr = segment.cr(track);
+                    if (cr) {
+                        state.emplace_back(cr, cr->tick(), cr->ticks(), track, cr->isChord() ? toChord(cr)->upNote()->pitch() : -1);
+                    }
+                }
+            }
+        }
+        return state;
+    };
+    const auto originalMusic = durationState();
+    ChordRest* target = destination->firstMeasure()->findSegmentR(SegmentType::ChordRest, Fraction(1, 4))->cr(4);
+    ASSERT_TRUE(target->isRest());
+    destination->select(target);
+    ASSERT_TRUE(paste(destination.get(), data.get()));
+    ASSERT_TRUE(harmonyAt(destination.get(), Fraction(1, 2), 4));
+    EXPECT_EQ(harmonyAt(destination.get(), Fraction(1, 2), 4)->rootTpc(), 14);
+    ASSERT_TRUE(harmonyAt(destination.get(), Fraction(1, 1), 6));
+    EXPECT_EQ(harmonyAt(destination.get(), Fraction(1, 1), 6)->rootTpc(), 15);
+    EXPECT_FALSE(harmonyAt(destination.get(), Fraction(1, 2), 0));
+    EXPECT_EQ(durationState(), originalMusic);
+    destination->undoRedo(true, nullptr);
+    EXPECT_FALSE(harmonyAt(destination.get(), Fraction(1, 2), 4));
+    EXPECT_FALSE(harmonyAt(destination.get(), Fraction(1, 1), 6));
+    EXPECT_EQ(durationState(), originalMusic);
+    destination->undoRedo(false, nullptr);
+    EXPECT_TRUE(harmonyAt(destination.get(), Fraction(1, 2), 4));
+    EXPECT_TRUE(harmonyAt(destination.get(), Fraction(1, 1), 6));
+    EXPECT_EQ(durationState(), originalMusic);
+}
+
+TEST(ChordSymbolCopy, ChordSymbolSwitchAndIndividualVoiceFiltersAreRespected)
+{
+    auto source = read(chordSymbolMeasure());
+    Harmony* lowerVoiceSymbol = harmonyAt(source.get(), Fraction(3, 4), 0);
+    ASSERT_TRUE(lowerVoiceSymbol);
+    lowerVoiceSymbol->setTrack(2);
+    selectOnlyChordSymbols(source.get());
+    source->selectionFilter().setFiltered(ElementsSelectionFilterTypes::CHORD_SYMBOL, false);
+    auto data = copy(source.get(), Fraction(0, 1), Fraction(1, 1));
+    EXPECT_TRUE(source->selection().elements(ElementType::HARMONY).empty());
+    EXPECT_EQ(clipboardHarmonyCount(*data), 0);
+
+    source->selectionFilter().setFiltered(ElementsSelectionFilterTypes::CHORD_SYMBOL, true);
+    data = copy(source.get(), Fraction(0, 1), Fraction(1, 1));
+    EXPECT_EQ(source->selection().elements(ElementType::HARMONY).size(), 2);
+    EXPECT_EQ(clipboardHarmonyCount(*data), 2);
+
+    source->selectionFilter().setFiltered(VoicesSelectionFilterTypes::FIRST_VOICE, true);
+    data = copy(source.get(), Fraction(0, 1), Fraction(1, 1));
+    EXPECT_EQ(source->selection().elements(ElementType::HARMONY).size(), 1);
+    EXPECT_EQ(clipboardHarmonyCount(*data), 1);
+}
+
+TEST(ChordSymbolCopy, FrozenPassageSupportsNoVoiceFilterAndMeterInsertion)
+{
+    auto source = read(chordSymbolMeasure());
+    auto data = copy(source.get(), Fraction(0, 1), Fraction(1, 1));
+    selectOnlyChordSymbols(source.get());
+    const SelectionFilter symbolsOnly = source->selectionFilter();
+    source.reset();
+    ASSERT_TRUE(CopiedPassage::applyFilter(nullptr, data.get(), symbolsOnly));
+    EXPECT_EQ(clipboardHarmonyCount(*data), 2);
+    EXPECT_EQ(std::string(data->data(mimeStaffListFormat).constChar()).find("<Chord>"), std::string::npos);
+
+    auto destination = read(bar(timeSig(4, 4) + notes(4, "quarter", 72)));
+    Measure* original = destination->firstMeasure();
+    destination->selection().setRangeTicks(Fraction(0, 1), Fraction(1, 1), 0, 1);
+    destination->selection().updateSelectedElements();
+    ASSERT_TRUE(paste(destination.get(), data.get()));
+    EXPECT_EQ(destination->firstMeasure()->nextMeasure(), original);
+    EXPECT_EQ(pitchAt(destination->firstMeasure(), Fraction(0, 1)), -1);
+    EXPECT_EQ(pitchAt(original, Fraction(0, 1)), 72);
+    EXPECT_TRUE(harmonyAt(destination.get(), Fraction(1, 4), 0));
+    EXPECT_TRUE(harmonyAt(destination.get(), Fraction(3, 4), 0));
+    destination->undoRedo(true, nullptr);
+    EXPECT_EQ(destination->firstMeasure(), original);
+    EXPECT_FALSE(original->nextMeasure());
+    destination->undoRedo(false, nullptr);
+    EXPECT_EQ(destination->firstMeasure()->nextMeasure(), original);
+    EXPECT_TRUE(harmonyAt(destination.get(), Fraction(1, 4), 0));
+    EXPECT_TRUE(harmonyAt(destination.get(), Fraction(3, 4), 0));
 }
 
 TEST(SpecialPaste, PartialSixFourHasMatchingMeter)

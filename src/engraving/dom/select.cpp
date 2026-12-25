@@ -589,7 +589,8 @@ void Selection::appendFiltered(EngravingItem* e)
         LOGE() << "selection locked, reason: " << lockReason();
         return;
     }
-    if (canSelectVoice(e->voice()) && canSelect(e)) {
+    const bool chordSymbolWithoutVoices = e->isHarmony() && selectionFilter().isFiltered(VoicesSelectionFilterTypes::NONE);
+    if ((canSelectVoice(e->voice()) || chordSymbolWithoutVoices) && canSelect(e)) {
         m_el.push_back(e);
     }
 }

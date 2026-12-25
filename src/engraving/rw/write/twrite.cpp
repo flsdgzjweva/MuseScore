@@ -3701,9 +3701,16 @@ void TWrite::writeSegments(XmlWriter& xml, WriteContext& ctx, track_idx_t strack
     Score* score = sseg->score();
     Fraction startTick = ctx.curTick();
 
+    // An annotation-only copy must still carry chord symbols when every voice is excluded.
+    bool writeChordSymbolsWithoutVoices = ctx.clipboardmode();
+    for (voice_idx_t voice = 0; voice < VOICES && writeChordSymbolsWithoutVoices; ++voice) {
+        writeChordSymbolsWithoutVoices = !ctx.canWriteVoice(voice);
+    }
+
     int lastTrackWritten = static_cast<int>(strack - 1);   // for counting necessary <voice> tags
     for (track_idx_t track = strack; track < etrack; ++track) {
-        if (!ctx.canWriteVoice(track)) {
+        const bool writeVoice = ctx.canWriteVoice(track);
+        if (!writeVoice) {
             if (forceTimeSig && track2voice(track) == 0) {
                 bool voiceTagWritten = writeVoiceMove(xml, ctx, sseg, startTick, track, &lastTrackWritten);
                 writeTimeSig(score, startTick, xml, ctx);
@@ -3712,7 +3719,9 @@ void TWrite::writeSegments(XmlWriter& xml, WriteContext& ctx, track_idx_t strack
                 }
             }
 
-            continue;
+            if (!writeChordSymbolsWithoutVoices) {
+                continue;
+            }
         }
 
         bool voiceTagWritten = false;
@@ -3734,7 +3743,7 @@ void TWrite::writeSegments(XmlWriter& xml, WriteContext& ctx, track_idx_t strack
             //               - part (excerpt) staff starts after
             //                 barline element
             bool needMove = (segment->tick() != ctx.curTick() || (static_cast<int>(track) > lastTrackWritten));
-            if ((segment->isEndBarLineType()) && !e && writeSystemElements && ((track % VOICES) == 0)) {
+            if (writeVoice && (segment->isEndBarLineType()) && !e && writeSystemElements && ((track % VOICES) == 0)) {
                 // search barline:
                 for (int idx = static_cast<int>(track - VOICES); idx >= 0; idx -= static_cast<int>(VOICES)) {
                     if (segment->element(idx)) {
@@ -3747,7 +3756,7 @@ void TWrite::writeSegments(XmlWriter& xml, WriteContext& ctx, track_idx_t strack
                 }
             }
             for (EngravingItem* e1 : segment->annotations()) {
-                if (e1->generated() || !ctx.canWrite(e1)) {
+                if ((!writeVoice && !e1->isHarmony()) || e1->generated() || !ctx.canWrite(e1)) {
                     continue;
                 }
                 bool writeSystem = writeSystemElements;
@@ -3778,7 +3787,7 @@ void TWrite::writeSegments(XmlWriter& xml, WriteContext& ctx, track_idx_t strack
                 TWrite::writeItem(e1, xml, ctx);
             }
 
-            if (!e || !ctx.canWrite(e)) {
+            if (!writeVoice || !e || !ctx.canWrite(e)) {
                 continue;
             }
             if (e->generated() && !isSharedStaffTimeSig(e, segment)
