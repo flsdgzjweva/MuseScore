@@ -13,7 +13,7 @@ python tools/meter-paste-tests/run-tests.py \
   --gtest-build /path/to/build-gtest
 ```
 
-The 32 core checks run without Qt, using the same platform-independent clipboard and serialization APIs as notation. To also run the two isolated QML startup checks, install the Qt 6.11.2 Linux SDK and add `--qt /path/to/Qt/6.11.2/gcc_64`. The QML checks run in a separate executable so that the core tests retain the no-Qt build's ABI and dependencies.
+The 35 core checks run without Qt, using the same platform-independent clipboard and serialization APIs as notation. To also run the two isolated QML startup checks, install the Qt 6.11.2 Linux SDK and add `--qt /path/to/Qt/6.11.2/gcc_64`. The QML checks run in a separate executable so that the core tests retain the no-Qt build's ABI and dependencies.
 
 The suite covers partial source measures, shortened final measures, pickups, unchanged compound meters, shortening and extending a 9/8 destination, prefix pitches in sparse voices and other staves, undo/redo, full-measure insertion versus first-beat replacement, redundant time signatures, frozen source snapshots, selected-staff scope, spanner offsets, keys inherited from before the selection, transposed key-signature scope, and both repeat-conflict resolutions. Navigation markings are unchecked by default.
 
@@ -27,3 +27,5 @@ Barline regressions cover the off-by-default filter separately from repeats, all
 
 
 The upstream review candidate omits the test-user preset-name migration and the obsolete special-copy action. Copy is the only copy command. All uses an explicit complete filter; named presets remain user-defined. Special Paste defaults to Ctrl+Alt+V (Command+Option+V on macOS through Qt). Toggle time signatures uses Ctrl+Alt+Shift+T (Command+Option+Shift+T on macOS), avoiding the common Linux Ctrl+Alt+T terminal binding. Native OS shortcut delivery and full application builds still need validation on each supported platform.
+
+Chord-symbol-only regressions cover all voices and note filters disabled, the Chord symbols switch, individual-voice filtering, symbols stored on different voices of a selected staff, leading silence and cross-barline beat offsets, destination note/rest identity and duration, undo/redo, source closure, and meter-preserving insertion from a frozen passage.

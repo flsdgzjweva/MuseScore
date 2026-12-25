@@ -4,10 +4,10 @@ This branch is a community prototype related to MuseScore issue #15590. It inclu
 
 ## Build this branch
 
-After cloning this fork, check out `meter-paste-current-main` and initialize the pinned submodules:
+After cloning this fork, check out `meter-paste-chord-symbols` and initialize the pinned submodules:
 
 ```sh
-git switch meter-paste-current-main
+git switch meter-paste-chord-symbols
 git submodule update --init --recursive
 ```
 
@@ -25,6 +25,16 @@ Extract the development archive into its own directory. Launch its `bin/MuseScor
 
 Keep that test-data directory separate from the official installation's data. Native builds require the current repository toolchain; its Windows CI pins Qt 6.11.2 and uses Visual Studio 2022 on a Windows 2025 runner.
 
+## Experimental additions on this branch
+
+This branch starts from `meter-paste-current-main` at `8ff4057`, retaining its meter-preserving paste, structural filters, preset management and centered preset menu button. The parent branch remains available separately.
+
+With every voice deselected and Chord symbols selected, range Copy includes chord symbols at their original beat offsets. Normal Paste adds those symbols without replacing destination notes or rests. The exception applies when all voices are deselected; individual voice selections retain their existing filtering behavior. The same filtered content works with frozen copied passages and meter-preserving insertion.
+
+In Preferences > Note input > Selection filter defaults and presets, use Clear all, select Chord symbols, enter a name and Save preset to create a chord-symbol-only preset. Clear all edits the current configuration; use Save preset or Save as default to save it.
+
+Select a saved preset in Edit configuration and use Move up or Move down to change its saved order. The first four saved presets appear directly in the Selection filter; additional presets appear in its hover menu. Default and All (Notation + System) remain above the saved presets.
+
 ## Try the behavior
 
 1. Select a passage that contains time-signature changes and use normal Copy.
@@ -38,9 +48,9 @@ Defaults: Special Paste is Ctrl+Alt+V on Windows/Linux and Command+Option+V on m
 
 ## Validation and limits
 
-The Linux GCC 14 engraving build passed, together with 32 editing/clipboard/compatibility tests and two Qt 6.11.2 QML startup tests. Compiler checks also passed for the changed notation, selection-filter, preferences and menu integration. The 50 changed C++ source/header files pass the repository-pinned Uncrustify 0.74.0 check. Test setup and coverage are described in `tools/meter-paste-tests/README.md`. The supplemental harness is not yet part of standard project CTest targets.
+The Linux GCC 14 engraving build passed, together with 35 editing/clipboard/compatibility tests and two Qt 6.11.2 QML startup tests. Compiler checks also passed for the changed notation, selection-filter, preferences and menu integration. The 50 changed C++ source/header files pass the repository-pinned Uncrustify 0.74.0 check. Test setup and coverage are described in `tools/meter-paste-tests/README.md`. The supplemental harness is not yet part of standard project CTest targets.
 
-The Windows x64 development build of `1e80073` completed successfully with the restored top-level All preset and centered preset overflow button. Download its archive from [the successful fork build](https://github.com/flsdgzjweva/MuseScore/actions/runs/51822606584/artifacts/17863222410). Full Windows GUI use and native macOS/Linux application builds still need manual validation; neither the isolated QML checks nor a successful compilation replaces that testing.
+The experimental Windows build will be recorded here after this branch is built. The parent branch retains its previously validated Windows archive. Full Windows GUI use and native macOS/Linux application builds still need manual validation; neither the isolated QML checks nor a successful compilation replaces that testing.
 
 Local meters, affected destination tuplets and excerpt insertion have restrictions. Larger orchestral selections, linked parts, cross-staff notation, uncommon barline spans, navigation labels and save/reopen behavior need broader native testing.
 
