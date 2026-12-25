@@ -4,14 +4,26 @@ This branch is a community prototype related to MuseScore issue #15590. It inclu
 
 ## Build this branch
 
-After cloning this fork, check out `meter-paste-review` and initialize the pinned submodules:
+After cloning this fork, check out `meter-paste-current-main` and initialize the pinned submodules:
 
 ```sh
-git switch meter-paste-review
+git switch meter-paste-current-main
 git submodule update --init --recursive
 ```
 
-Build with the repository's standard native development instructions for the operating system. The application changes require no personal Windows builder. This branch is based on upstream `e32154cc04e12a05f52942cd9dc7b7e7f67685ce`; later main-branch changes have not been merged into it.
+Build with the repository's standard native development instructions for the operating system. The application changes require no personal Windows builder. This branch is based on upstream `39f4c6a8db064c7c9c96a3057f4346b61014ebeb`. The original working prototype remains on `meter-paste-review`. The current-main port uses native editing transactions and error results, the platform-independent notation clipboard, typed command registration and asynchronous paste-choice dialogs. Clipboard snapshots use a versioned native JSON/XML payload; copy the passage again when switching from the older prototype.
+
+## Windows test builds
+
+The fork can use the repository's existing **Build: Windows** GitHub Actions workflow, selecting this branch, `windows_x64`, build mode `devel`, and publish `off`. The development build produces an unpackable archive. It does not install over an official release. The separate `windows_portable` option builds the PortableApps package instead. Fork Actions must be enabled by the repository owner before a workflow can run.
+
+Extract the development archive into its own directory. Launch its `bin/MuseScore4.exe` with `--user-data-dir` pointing to a dedicated test-data directory. For example, from the extracted application directory in PowerShell:
+
+```powershell
+& .\bin\MuseScore4.exe --user-data-dir (Join-Path (Get-Location) 'MeterPasteTestData')
+```
+
+Keep that test-data directory separate from the official installation's data. Native builds require the current repository toolchain; its Windows CI pins Qt 6.11.2 and uses Visual Studio 2022 on a Windows 2025 runner.
 
 ## Try the behavior
 
@@ -26,12 +38,12 @@ Defaults: Special Paste is Ctrl+Alt+V on Windows/Linux and Command+Option+V on m
 
 ## Validation and limits
 
-The prepared source revision passed 32 supplemental tests: 30 real engraving/clipboard tests and two isolated QML-engine startup checks. Test setup and coverage are described in `tools/meter-paste-tests/README.md`. These were run during prototype preparation; the recovered, identical source was not recompiled in this publication environment. The supplemental harness is not yet part of standard project CTest targets. Native Windows, macOS and Linux GUI builds still require validation for this cleaned review candidate.
+Validation results for this port are being collected. Test setup and coverage are described in `tools/meter-paste-tests/README.md`. The supplemental harness is not yet part of standard project CTest targets. Native Windows, macOS and Linux GUI builds still require validation for this review candidate.
 
 Local meters, affected destination tuplets and excerpt insertion have restrictions. Larger orchestral selections, linked parts, cross-staff notation, uncommon barline spans, navigation labels and save/reopen behavior need broader native testing.
 
 ## Contribution provenance
 
-Substantial code and documentation assistance: OpenAI Codex. New commits use a generic prototype author and `Assisted-by: OpenAI Codex`; no contributor CLA has been signed by the assistant. Before any upstream submission, the human contributor should review and understand the changes, agree scope with maintainers, run the relevant native tests and follow MuseScore's AI policy and PR template.
+Substantial code and documentation assistance: OpenAI Codex. Feature commits use the contributor’s public GitHub username and GitHub noreply email, with `Assisted-by: OpenAI Codex`; no contributor CLA has been signed by the assistant. Before any upstream submission, the human contributor should review and understand the changes, agree scope with maintainers, run the relevant native tests and follow MuseScore's AI policy and PR template.
 
 This branch contains feature source, test code and this review guide. It does not include the private review website, screenshots, local configuration, user scores, compiled test app or personal build directories.

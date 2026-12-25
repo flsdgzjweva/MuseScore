@@ -669,6 +669,7 @@ void TRead::readScoreSpanners(Score* score, XmlReader& e, ReadContext& ctx)
                         return measure && measure->tick() == tick;
                     };
                     if (!isBoundary(spanner->tick()) || !isBoundary(spanner->tick2())) {
+                        discardSpannerEID(spanner);
                         delete spanner;
                         score->transactionManager()->currentOrDummyTransaction().fail(EditError::DEST_REPEAT_BARLINE);
                         return;

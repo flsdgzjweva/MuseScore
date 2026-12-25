@@ -19,7 +19,6 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-#include <QGuiApplication>
 #include <gmock/gmock.h>
 #include "modularity/ioc.h"
 #include "engraving/tests/mocks/engravingconfigurationmock.h"
@@ -43,6 +42,7 @@ public:
     const std::string& name() const override { return label; }
     const std::string& family() const override { return label; }
     bool isValid(SymId) const override { return true; }
+    bool hasOversizedNoteheadsSupport() const override { return false; }
     char32_t symCode(SymId id) const override { return 0xe000 + int(id); }
     SymId fromCode(char32_t) const override { return SymId::noSym; }
     muse::String toString(SymId) const override { return u"x"; }
@@ -91,7 +91,6 @@ public: double guiScaling() const override { return 1; }
 };
 int main(int argc, char** argv)
 {
-    QGuiApplication app(argc, argv);
     InitGoogleTest(&argc, argv);
     auto cfg=std::make_shared<NiceMock<EngravingConfigurationMock> >();
     static const IEngravingConfiguration::DebuggingOptions dbg{};

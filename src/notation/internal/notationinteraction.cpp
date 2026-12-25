@@ -5163,6 +5163,19 @@ void NotationInteraction::insertWithTimeSignatures()
     }
 }
 
+static bool samePasteDestination(const Selection& original, const Selection& current)
+{
+    if (original.state() != current.state()) {
+        return false;
+    }
+    if (original.isRange()) {
+        return original.tickStart() == current.tickStart() && original.tickEnd() == current.tickEnd()
+               && original.staffStart() == current.staffStart() && original.staffEnd() == current.staffEnd()
+               && original.startBox() == current.startBox() && original.endBox() == current.endBox();
+    }
+    return original.elements() == current.elements();
+}
+
 void NotationInteraction::pasteWithRepeatResolution(const Fraction& scale, bool specialPaste)
 {
     const auto clipboardData = clipboard()->mimeData();
@@ -5171,10 +5184,7 @@ void NotationInteraction::pasteWithRepeatResolution(const Fraction& scale, bool 
     }
     const bool canInsertMeters = clipboardData->hasFormat(mimeTimeSignatureCandidateFormat) || clipboardData->hasFormat(mimeTimeSignatureMapFormat);
     bool includeMeters = m_selectionFilter->isSelectionTypeFiltered(ElementsSelectionFilterTypes::TIME_SIGNATURE) && canInsertMeters;
-    std::unique_ptr<MimeData> input;
-    if (canInsertMeters || clipboardData->hasFormat(mimeStaffListFormat)) {
-        input = TimeSignatureClipboard::withMode(clipboardData.get(), includeMeters);
-    }
+    std::shared_ptr<MimeData> input = TimeSignatureClipboard::withMode(clipboardData.get(), includeMeters);
     if (specialPaste && input && clipboardData->hasFormat(mimeStaffListFormat)) {
         SelectionFilter filter = score()->selectionFilter();
         const std::string choice = configuration()->specialPasteFilter();
@@ -5197,7 +5207,7 @@ void NotationInteraction::pasteWithRepeatResolution(const Fraction& scale, bool 
             }
         }
         if (!CopiedPassage::applyFilter(iocContext(), input.get(), filter)) {
-            interactive()->warningSync(muse::trc("notation", "Copy the passage again"),
+            interactive()->warning(muse::trc("notation", "Copy the passage again"),
                                        muse::trc("notation", "Special Paste is not available for this copied content. Select a passage of music and copy it again."));
             return;
         }
@@ -5222,7 +5232,10 @@ void NotationInteraction::pasteWithRepeatResolution(const Fraction& scale, bool 
             const std::string omitLabel = hasKeys && hasBarlines ? muse::trc("notation", "Paste without key signatures and barlines")
                                           : hasKeys ? muse::trc("notation", "Paste without key signatures")
                                           : muse::trc("notation", "Paste without barlines");
-            const IInteractive::Result result = interactive()->questionSync(
+            const Score* destinationScore = score();
+            const size_t undoIndex = m_undoStack->currentStateIndex();
+            const Selection destination = score()->selection();
+            auto question = interactive()->question(
                 title,
                 "",
                 { interactive()->buttonData(IInteractive::Button::Cancel),
@@ -5231,14 +5244,25 @@ void NotationInteraction::pasteWithRepeatResolution(const Fraction& scale, bool 
                                            : muse::trc("notation", "Apply to all pitched staves") },
                   { WITHOUT_MARKINGS, omitLabel } },
                 int(IInteractive::Button::Cancel));
-            if (result.isButton(IInteractive::Button::Cancel)) {
-                return;
-            }
-            if (!TimeSignatureClipboard::setStaffScope(input.get(), result.isButton(ALL_STAVES), result.isButton(WITHOUT_MARKINGS))) {
-                return;
-            }
+            question.onResolve(this, [this, input, scale, specialPaste, canInsertMeters, includeMeters,
+                                      destinationScore, undoIndex, destination](const IInteractive::Result& result) {
+                if (result.isButton(IInteractive::Button::Cancel) || score() != destinationScore
+                    || m_undoStack->currentStateIndex() != undoIndex || !samePasteDestination(destination, score()->selection())) {
+                    return;
+                }
+                if (TimeSignatureClipboard::setStaffScope(input.get(), result.isButton(ALL_STAVES), result.isButton(WITHOUT_MARKINGS))) {
+                    pastePreparedData(scale, specialPaste, input, canInsertMeters, includeMeters);
+                }
+            });
+            return;
         }
     }
+    pastePreparedData(scale, specialPaste, input, canInsertMeters, includeMeters);
+}
+
+void NotationInteraction::pastePreparedData(const Fraction& scale, bool specialPaste, std::shared_ptr<MimeData> input,
+                                           bool canInsertMeters, bool includeMeters, int attempt)
+{
     const Selection original = score()->selection();
     const Fraction originalStart = original.isRange() ? original.tickStart() : Fraction(0, 1);
     const Fraction originalEnd = original.isRange() ? original.tickEnd() : Fraction(0, 1);
@@ -5256,46 +5280,53 @@ void NotationInteraction::pasteWithRepeatResolution(const Fraction& scale, bool 
         score()->setSelectionChanged(true);
         m_selection->notifyAboutSelectionChangedIfNeed();
     };
-    for (int attempt = 0; attempt < 3; ++attempt) {
-        const muse::Ret ret = m_undoStack->transaction(
-            specialPaste ? TranslatableString("undoableAction", "Special paste") : TranslatableString("undoableAction", "Paste"),
-            [&](Transaction& tx) {
-                Paste::paste(tx, score(), input ? input.get() : clipboardData.get(), nullptr, scale);
-                m_editData.element = nullptr;
-            });
-        if (ret) {
-            notifyAboutNotationChanged();
-            if (!includeMeters) {
-                if (EngravingItem* pastedElement = selection()->element()) {
-                    selectAndStartEditIfNeeded(pastedElement);
-                }
+    const muse::Ret ret = m_undoStack->transaction(
+        specialPaste ? TranslatableString("undoableAction", "Special paste") : TranslatableString("undoableAction", "Paste"),
+        [&](Transaction& tx) {
+            Paste::paste(tx, score(), input.get(), nullptr, scale);
+            m_editData.element = nullptr;
+        });
+    if (ret) {
+        notifyAboutNotationChanged();
+        if (!includeMeters) {
+            if (EngravingItem* pastedElement = selection()->element()) {
+                selectAndStartEditIfNeeded(pastedElement);
             }
+        }
+        return;
+    }
+    const auto error = editErrorFromRet(ret);
+    restoreDestination();
+    if ((error != EditError::DEST_REPEAT_BARLINE && error != EditError::DEST_BARLINE) || attempt == 2 || !input) {
+        showError(ret);
+        return;
+    }
+    const bool barlineConflict = error == EditError::DEST_BARLINE;
+    static constexpr int WITHOUT_MARKINGS = int(IInteractive::Button::CustomButton) + 1;
+    static constexpr int WITH_METERS = int(IInteractive::Button::CustomButton) + 2;
+    IInteractive::ButtonDatas buttons {
+        interactive()->buttonData(IInteractive::Button::Cancel),
+        { WITHOUT_MARKINGS, barlineConflict ? muse::trc("notation", "Paste without barline styles")
+          : muse::trc("notation", "Paste without repeat markings") }
+    };
+    const bool canPreserveMeters = canInsertMeters && scale == Fraction(1, 1) && !input->hasFormat(mimeTimeSignatureMapFormat);
+    if (canPreserveMeters) {
+        buttons.push_back({ WITH_METERS, muse::trc("notation", "Paste with time signatures") });
+    }
+    const Score* destinationScore = score();
+    const size_t undoIndex = m_undoStack->currentStateIndex();
+    auto warning = interactive()->warning(
+        barlineConflict ? muse::trc("notation", "Barlines do not match the destination")
+        : muse::trc("notation", "Repeat markings do not match the destination"),
+        barlineConflict ? muse::trc("notation", "A copied barline would fall inside a destination measure. Choose how to paste this passage.")
+        : muse::trc("notation", "A copied repeat marking would fall inside a destination measure. Choose how to paste this passage."),
+        buttons, int(IInteractive::Button::Cancel));
+    warning.onResolve(this, [this, input, scale, specialPaste, canInsertMeters, includeMeters, attempt,
+                             barlineConflict, canPreserveMeters, destinationScore, undoIndex, original](const IInteractive::Result& result) mutable {
+        if (score() != destinationScore || m_undoStack->currentStateIndex() != undoIndex
+            || !samePasteDestination(original, score()->selection())) {
             return;
         }
-        const auto error = editErrorFromRet(ret);
-        restoreDestination();
-        if ((error != EditError::DEST_REPEAT_BARLINE && error != EditError::DEST_BARLINE) || attempt == 2 || !input) {
-            showError(ret);
-            return;
-        }
-        const bool barlineConflict = error == EditError::DEST_BARLINE;
-        static constexpr int WITHOUT_MARKINGS = int(IInteractive::Button::CustomButton) + 1;
-        static constexpr int WITH_METERS = int(IInteractive::Button::CustomButton) + 2;
-        IInteractive::ButtonDatas buttons {
-            interactive()->buttonData(IInteractive::Button::Cancel),
-            { WITHOUT_MARKINGS, barlineConflict ? muse::trc("notation", "Paste without barline styles")
-              : muse::trc("notation", "Paste without repeat markings") }
-        };
-        const bool canPreserveMeters = canInsertMeters && scale == Fraction(1, 1) && !input->hasFormat(mimeTimeSignatureMapFormat);
-        if (canPreserveMeters) {
-            buttons.push_back({ WITH_METERS, muse::trc("notation", "Paste with time signatures") });
-        }
-        const IInteractive::Result result = interactive()->warningSync(
-            barlineConflict ? muse::trc("notation", "Barlines do not match the destination")
-            : muse::trc("notation", "Repeat markings do not match the destination"),
-            barlineConflict ? muse::trc("notation", "A copied barline would fall inside a destination measure. Choose how to paste this passage.")
-            : muse::trc("notation", "A copied repeat marking would fall inside a destination measure. Choose how to paste this passage."),
-            buttons, int(IInteractive::Button::Cancel));
         if (result.isButton(WITHOUT_MARKINGS)) {
             if (!(barlineConflict ? TimeSignatureClipboard::removeBarlineStyles(input.get())
                   : TimeSignatureClipboard::removeRepeatMarkings(input.get()))) {
@@ -5307,7 +5338,8 @@ void NotationInteraction::pasteWithRepeatResolution(const Fraction& scale, bool 
         } else {
             return;
         }
-    }
+        pastePreparedData(scale, specialPaste, input, canInsertMeters, includeMeters, attempt + 1);
+    });
 }
 
 void NotationInteraction::repeatSelection()

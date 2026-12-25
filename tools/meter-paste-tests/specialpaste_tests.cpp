@@ -21,8 +21,9 @@
  */
 #include <gtest/gtest.h>
 #include <array>
-#include <QMimeData>
-#include <QXmlStreamReader>
+#include <string>
+#include "serialization/xmlstreamreader.h"
+#include "engraving/editing/editerror.h"
 
 #include "engraving/compat/scoreaccess.h"
 #include "engraving/dom/measure.h"
@@ -43,40 +44,85 @@
 #include "engraving/rw/rwregister.h"
 #include "notation/internal/copiedpassage.h"
 #include "notation/internal/timesignatureclipboard.h"
+#include "notation/internal/selectionfilterserialization.h"
 
 using namespace mu::engraving;
 using namespace mu::notation;
 
+TEST(ClipboardCompatibility, ScopeRewritePreservesEscapedTextAndAttributes)
+{
+    MimeData data;
+    data.setData(mimeStaffListFormat, muse::ByteArray(
+                     "<StaffList staves=\"1\" label=\"A &amp; &quot;B&quot;\"><Staff>"
+                     "<Text>A &amp; B &lt;C&gt;</Text><RepeatBarlines><end>1</end></RepeatBarlines>"
+                     "</Staff></StaffList>"));
+    ASSERT_TRUE(TimeSignatureClipboard::setStaffScope(&data, true, false));
+    ASSERT_TRUE(TimeSignatureClipboard::removeRepeatMarkings(&data));
+    muse::XmlStreamReader reader(data.data(mimeStaffListFormat));
+    ASSERT_TRUE(reader.readNextStartElement());
+    EXPECT_EQ(reader.attribute("label"), u"A & \"B\"");
+    EXPECT_EQ(reader.attribute("keyScope"), u"all");
+    EXPECT_EQ(reader.attribute("barlineScope"), u"all");
+    bool foundText = false;
+    while (!reader.atEnd()) {
+        reader.readNext();
+        if (reader.isStartElement() && reader.name() == "Text") {
+            EXPECT_EQ(reader.readText(), u"A & B <C>");
+            foundText = true;
+        }
+        EXPECT_FALSE(reader.isStartElement() && reader.name() == "RepeatBarlines");
+    }
+    EXPECT_TRUE(foundText);
+    EXPECT_FALSE(reader.isError());
+}
+
+TEST(ClipboardCompatibility, ExistingPresetJsonKeepsItsFilters)
+{
+    using namespace mu::notation::selectionfilterserialization;
+    const auto json = muse::JsonDocument::fromJson(muse::ByteArray(
+                                                     "{\"voices\":5,\"notes\":3,\"elements\":0,\"includeSingleNotes\":false}"));
+    const SelectionFilter filter = filterFromJson(json.rootObject());
+    EXPECT_TRUE(filter.isFiltered(VoicesSelectionFilterTypes(1u)));
+    EXPECT_FALSE(filter.isFiltered(VoicesSelectionFilterTypes(2u)));
+    EXPECT_FALSE(filter.isFiltered(ElementsSelectionFilterTypes::TIME_SIGNATURE));
+    EXPECT_FALSE(filter.isFiltered(ElementsSelectionFilterTypes::BARLINE));
+    EXPECT_FALSE(filter.includeSingleNotes());
+    const auto saved = filterToJson(filter);
+    EXPECT_EQ(saved.value("voices").toInt(), 5);
+    EXPECT_EQ(saved.value("notes").toInt(), 3);
+    EXPECT_EQ(saved.value("elements").toInt(), 0);
+}
+
 namespace {
-QByteArray chord(const char* duration, int pitch = 60, int dots = 0)
+std::string chord(const char* duration, int pitch = 60, int dots = 0)
 {
-    return "<Chord><dots>" + QByteArray::number(dots) + "</dots><durationType>" + QByteArray(duration)
-           + "</durationType><Note><pitch>" + QByteArray::number(pitch) + "</pitch><tpc>14</tpc></Note></Chord>";
+    return "<Chord><dots>" + std::to_string(dots) + "</dots><durationType>" + std::string(duration)
+           + "</durationType><Note><pitch>" + std::to_string(pitch) + "</pitch><tpc>14</tpc></Note></Chord>";
 }
 
-QByteArray timeSig(int n, int d)
+std::string timeSig(int n, int d)
 {
-    return "<TimeSig><sigN>" + QByteArray::number(n) + "</sigN><sigD>" + QByteArray::number(d) + "</sigD></TimeSig>";
+    return "<TimeSig><sigN>" + std::to_string(n) + "</sigN><sigD>" + std::to_string(d) + "</sigD></TimeSig>";
 }
 
-QByteArray bar(const QByteArray& contents, const QByteArray& secondVoice = {})
+std::string bar(const std::string& contents, const std::string& secondVoice = {})
 {
-    return "<Measure><voice>" + contents + "</voice>" + (secondVoice.isEmpty() ? QByteArray() : "<voice>" + secondVoice + "</voice>")
+    return "<Measure><voice>" + contents + "</voice>" + (secondVoice.empty() ? std::string() : "<voice>" + secondVoice + "</voice>")
            + "</Measure>";
 }
 
-QByteArray notes(int count, const char* duration = "eighth", int pitch = 60)
+std::string notes(int count, const char* duration = "eighth", int pitch = 60)
 {
-    QByteArray xml;
+    std::string xml;
     for (int i = 0; i < count; ++i) {
         xml += chord(duration, pitch + i);
     }
     return xml;
 }
 
-std::unique_ptr<MasterScore> read(const QByteArray& measures, int staves = 1, const QByteArray& spanners = {}, bool singlePart = false)
+std::unique_ptr<MasterScore> read(const std::string& measures, int staves = 1, const std::string& spanners = {}, bool singlePart = false)
 {
-    QByteArray xml = "<museScore version=\"5.00\"><Score><Style><useParensRepeatCourtesies>0</useParensRepeatCourtesies>"
+    std::string xml = "<museScore version=\"" + std::string(Constants::MSC_VERSION_STR) + "\"><Score><Style><useParensRepeatCourtesies>0</useParensRepeatCourtesies>"
                      "<useParensOtherJumpCourtesies>0</useParensOtherJumpCourtesies><useParensRepeatCourtesiesAfterCancelling>0</useParensRepeatCourtesiesAfterCancelling>"
                      "<useParensOtherJumpCourtesiesAfterCancelling>0</useParensOtherJumpCourtesiesAfterCancelling></Style>";
     for (int i = 0; i < (singlePart ? 1 : staves); ++i) {
@@ -87,56 +133,40 @@ std::unique_ptr<MasterScore> read(const QByteArray& measures, int staves = 1, co
         xml += "<Instrument id=\"piano\"><trackName>Piano</trackName><Channel><program value=\"0\"/></Channel></Instrument></Part>";
     }
     for (int i = 0; i < staves; ++i) {
-        xml += "<Staff id=\"" + QByteArray::number(i + 1) + "\">" + measures + "</Staff>";
+        xml += "<Staff id=\"" + std::to_string(i + 1) + "\">" + measures + "</Staff>";
     }
     xml += spanners + "</Score></museScore>";
     std::unique_ptr<MasterScore> score(compat::ScoreAccess::createMasterScoreWithBaseStyle(nullptr));
     score->setMscVersion(Constants::MSC_VERSION);
-    XmlReader reader(muse::ByteArray::fromQByteArray(xml));
+    XmlReader reader(muse::ByteArray(xml.c_str(), xml.size()));
     EXPECT_TRUE(rw::RWRegister::reader()->readScoreFile(score.get(), reader, nullptr));
     EXPECT_FALSE(reader.isError());
     score->updateTicksAndTimeSigMap();
     return score;
 }
 
-std::unique_ptr<QMimeData> copy(Score* score, Fraction start, Fraction end, staff_idx_t firstStaff = 0, staff_idx_t endStaff = 1)
+std::unique_ptr<MimeData> copy(Score* score, Fraction start, Fraction end, staff_idx_t firstStaff = 0, staff_idx_t endStaff = 1)
 {
     score->selection().setRangeTicks(start, end, firstStaff, endStaff);
     score->selection().updateSelectedElements();
     EXPECT_TRUE(score->selection().canCopy());
-    auto data = std::make_unique<QMimeData>();
-    data->setData(mimeStaffListFormat, score->selection().mimeData().toQByteArray());
-    data->setData(mimeTimeSignatureCandidateFormat, score->selection().timeSignatureMimeData().toQByteArray());
+    auto data = std::make_unique<MimeData>();
+    data->setData(mimeStaffListFormat, score->selection().mimeData());
+    data->setData(mimeTimeSignatureCandidateFormat, score->selection().timeSignatureMimeData());
     data->setData(mimeTimeSignatureMapFormat, data->data(mimeTimeSignatureCandidateFormat));
     EXPECT_TRUE(CopiedPassage::capture(score, data.get()));
     return data;
 }
 
-class TestMimeData : public IMimeData
-{
-    const QMimeData* m_data;
-public:
-    explicit TestMimeData(const QMimeData* data)
-        : m_data(data) {}
-    std::vector<std::string> formats() const override { return {}; }
-    bool hasFormat(const std::string& format) const override { return m_data->hasFormat(QString::fromStdString(format)); }
-    muse::ByteArray data(const std::string& format) const override
-    {
-        return muse::ByteArray::fromQByteArray(m_data->data(QString::fromStdString(format)));
-    }
+std::optional<EditError> lastPasteError;
 
-    bool hasImage() const override { return false; }
-    std::shared_ptr<muse::draw::Pixmap> imageData() const override { return nullptr; }
-};
-
-bool paste(Score* score, QMimeData* data)
+bool paste(Score* score, MimeData* data)
 {
-    MScore::setError(MsError::MS_NO_ERROR);
-    score->startCmd(muse::TranslatableString::untranslatable("Test paste"));
-    TestMimeData adapter(data);
-    const bool result = Paste::paste(score->transactionManager()->currentOrDummyTransaction(), score, &adapter, nullptr);
-    score->endCmd(!result);
-    return result;
+    const muse::Ret result = score->transactionManager()->transaction(
+        muse::TranslatableString::untranslatable("Test paste"),
+        [&](Transaction& tx) { Paste::paste(tx, score, data, nullptr); });
+    lastPasteError = editErrorFromRet(result);
+    return result.success();
 }
 
 void expectMeter(Score* score, Measure* measure, Fraction expected)
@@ -321,15 +351,15 @@ TEST(SpecialPaste, SnapshotSupportsAllAfterSourceIsClosed)
     auto source = read(bar(timeSig(4, 4) + "<Dynamic><subtype>f</subtype></Dynamic>" + notes(4, "quarter")));
     source->selectionFilter().setFiltered(ElementsSelectionFilterTypes::DYNAMIC, false);
     auto data = copy(source.get(), Fraction(0, 1), Fraction(1, 1));
-    EXPECT_FALSE(data->data(mimeStaffListFormat).contains("<Dynamic>"));
+    EXPECT_FALSE((std::string(data->data(mimeStaffListFormat).constChar()).find("<Dynamic>") != std::string::npos));
     source.reset();
     SelectionFilter all;
     all.setFiltered(ElementsSelectionFilterTypes::ALL, true);
     ASSERT_TRUE(CopiedPassage::applyFilter(nullptr, data.get(), all));
-    EXPECT_TRUE(data->data(mimeStaffListFormat).contains("<Dynamic>"));
+    EXPECT_TRUE((std::string(data->data(mimeStaffListFormat).constChar()).find("<Dynamic>") != std::string::npos));
     all.setFiltered(ElementsSelectionFilterTypes::DYNAMIC, false);
     ASSERT_TRUE(CopiedPassage::applyFilter(nullptr, data.get(), all));
-    EXPECT_FALSE(data->data(mimeStaffListFormat).contains("<Dynamic>"));
+    EXPECT_FALSE((std::string(data->data(mimeStaffListFormat).constChar()).find("<Dynamic>") != std::string::npos));
 }
 
 TEST(SpecialPaste, SnapshotKeepsOnlyCopiedStavesAndNormalPasteWhenMetersOff)
@@ -339,10 +369,10 @@ TEST(SpecialPaste, SnapshotKeepsOnlyCopiedStavesAndNormalPasteWhenMetersOff)
     SelectionFilter preset;
     ASSERT_FALSE(preset.isFiltered(ElementsSelectionFilterTypes::TIME_SIGNATURE));
     ASSERT_TRUE(CopiedPassage::applyFilter(nullptr, data.get(), preset));
-    QXmlStreamReader reader(data->data(mimeStaffListFormat));
+    muse::XmlStreamReader reader(data->data(mimeStaffListFormat));
     ASSERT_TRUE(reader.readNextStartElement());
-    EXPECT_EQ(reader.attributes().value("staves"), u"1");
-    data.reset(TimeSignatureClipboard::withMode(data.get(), false));
+    EXPECT_EQ(reader.intAttribute("staves"), 1);
+    data = TimeSignatureClipboard::withMode(data.get(), false);
     auto destination = read(bar(timeSig(4, 4) + notes(4, "quarter", 72)));
     Measure* original = destination->firstMeasure();
     destination->selection().setRangeTicks(original->tick(), original->endTick(), 0, 1);
@@ -385,7 +415,7 @@ TEST(SpecialPaste, KeyScopeHonorsChoiceAndTransposesWrittenKey)
         auto source = read(bar(timeSig(4, 4) + "<KeySig><concertKey>2</concertKey></KeySig>" + notes(4, "quarter")));
         source->selectionFilter().setFiltered(ElementsSelectionFilterTypes::KEY_SIGNATURE, true);
         auto data = copy(source.get(), Fraction(0, 1), Fraction(1, 1));
-        data.reset(TimeSignatureClipboard::withMode(data.get(), false));
+        data = TimeSignatureClipboard::withMode(data.get(), false);
         ASSERT_TRUE(TimeSignatureClipboard::hasSingleStaffKeyChanges(data.get()));
         ASSERT_TRUE(TimeSignatureClipboard::setStaffScope(data.get(), scope == 1, scope == 2));
         auto destination = read(bar(timeSig(4, 4) + notes(4, "quarter")), 2);
@@ -445,9 +475,9 @@ TEST(SpecialPaste, SnapshotSupportsMiddleStaffOfThreeStaffInstrument)
     SelectionFilter all;
     all.setFiltered(ElementsSelectionFilterTypes::ALL, true);
     ASSERT_TRUE(CopiedPassage::applyFilter(nullptr, data.get(), all));
-    QXmlStreamReader reader(data->data(mimeStaffListFormat));
+    muse::XmlStreamReader reader(data->data(mimeStaffListFormat));
     ASSERT_TRUE(reader.readNextStartElement());
-    EXPECT_EQ(reader.attributes().value("staves"), u"1");
+    EXPECT_EQ(reader.intAttribute("staves"), 1);
 }
 
 TEST(SpecialPaste, SnapshotMovesSpannersToTheCopiedRangeOrigin)
@@ -459,8 +489,8 @@ TEST(SpecialPaste, SnapshotMovesSpannersToTheCopiedRangeOrigin)
     SelectionFilter all;
     all.setFiltered(ElementsSelectionFilterTypes::ALL, true);
     ASSERT_TRUE(CopiedPassage::applyFilter(nullptr, data.get(), all));
-    EXPECT_TRUE(data->data(mimeStaffListFormat).contains("<HairPin>"));
-    EXPECT_TRUE(data->data(mimeStaffListFormat).contains("<startTick>0/1</startTick>"));
+    EXPECT_TRUE((std::string(data->data(mimeStaffListFormat).constChar()).find("<HairPin>") != std::string::npos));
+    EXPECT_TRUE((std::string(data->data(mimeStaffListFormat).constChar()).find("<startTick>0/1</startTick>") != std::string::npos));
 }
 
 TEST(SpecialPaste, RepeatConflictCanBeResolvedEitherWay)
@@ -469,15 +499,15 @@ TEST(SpecialPaste, RepeatConflictCanBeResolvedEitherWay)
     source->selectionFilter().setFiltered(ElementsSelectionFilterTypes::REPEAT_BARLINE, true);
     auto original = copy(source.get(), Fraction(0, 1), Fraction(3, 4));
     for (bool withMeters : { false, true }) {
-        std::unique_ptr<QMimeData> data(TimeSignatureClipboard::withMode(original.get(), false));
+        std::unique_ptr<MimeData> data(TimeSignatureClipboard::withMode(original.get(), false));
         auto destination = read(bar(timeSig(4, 4) + notes(4, "quarter", 72)));
         destination->select(destination->firstMeasure()->first(SegmentType::ChordRest)->cr(0));
         EXPECT_FALSE(paste(destination.get(), data.get()));
-        EXPECT_EQ(MScore::_error, MsError::DEST_REPEAT_BARLINE);
+        EXPECT_EQ(lastPasteError, EditError::DEST_REPEAT_BARLINE);
         EXPECT_EQ(destination->firstMeasure()->ticks(), Fraction(4, 4));
         destination->select(destination->firstMeasure()->first(SegmentType::ChordRest)->cr(0));
         if (withMeters) {
-            data.reset(TimeSignatureClipboard::withMode(data.get(), true));
+            data = TimeSignatureClipboard::withMode(data.get(), true);
         } else {
             ASSERT_TRUE(TimeSignatureClipboard::removeRepeatMarkings(data.get()));
         }
@@ -519,7 +549,7 @@ TEST(SpecialPaste, AllStavesKeyScopePreservesConcertKeyAcrossViewsAndPasteModes)
                     SelectionFilter all;
                     all.setFiltered(ElementsSelectionFilterTypes::ALL, true);
                     ASSERT_TRUE(CopiedPassage::applyFilter(nullptr, data.get(), all));
-                    data.reset(TimeSignatureClipboard::withMode(data.get(), withMeters));
+                    data = TimeSignatureClipboard::withMode(data.get(), withMeters);
                     ASSERT_TRUE(TimeSignatureClipboard::setStaffScope(data.get(), true, false));
 
                     auto destination = read(bar(timeSig(4, 4) + notes(4, "quarter")), 3);
@@ -559,7 +589,7 @@ TEST(SpecialPaste, UnchangedPastedKeysDoNotAddSignatures)
             applyConcertKey(source.get(), Fraction(0, 1), Key::B_B);
             source->selectionFilter().setFiltered(ElementsSelectionFilterTypes::KEY_SIGNATURE, true);
             auto data = copy(source.get(), Fraction(0, 1), Fraction(1, 1));
-            data.reset(TimeSignatureClipboard::withMode(data.get(), false));
+            data = TimeSignatureClipboard::withMode(data.get(), false);
             ASSERT_TRUE(TimeSignatureClipboard::setStaffScope(data.get(), true, false));
             auto destination = read(bar(timeSig(4, 4) + notes(4, "quarter")) + bar(notes(4, "quarter")), 3);
             destination->staff(1)->part()->instrument()->setTranspose(Interval(-1, -2));
@@ -601,7 +631,7 @@ TEST(SpecialPaste, BarlineStylesAndShortSpansRoundTripWithUndo)
         setTestBarline(source.get(), source->firstMeasure(), 0, type);
         source->selectionFilter().setFiltered(ElementsSelectionFilterTypes::BARLINE, true);
         auto data = copy(source.get(), Fraction(0, 1), Fraction(1, 1));
-        data.reset(TimeSignatureClipboard::withMode(data.get(), false));
+        data = TimeSignatureClipboard::withMode(data.get(), false);
         auto destination = read(bar(timeSig(4, 4) + notes(4, "quarter")) + bar(notes(4, "quarter")));
         setTestBarline(destination.get(), destination->firstMeasure(), 0, BarLineType::DOUBLE);
         destination->select(destination->firstMeasure()->first(SegmentType::ChordRest)->cr(0));
@@ -620,7 +650,7 @@ TEST(SpecialPaste, BarlineStylesAndShortSpansRoundTripWithUndo)
         setTestBarline(source.get(), source->firstMeasure(), 0, BarLineType::NORMAL, false, from, to);
         source->selectionFilter().setFiltered(ElementsSelectionFilterTypes::BARLINE, true);
         auto data = copy(source.get(), Fraction(0, 1), Fraction(1, 1));
-        data.reset(TimeSignatureClipboard::withMode(data.get(), false));
+        data = TimeSignatureClipboard::withMode(data.get(), false);
         auto destination = read(bar(timeSig(4, 4) + notes(4, "quarter")) + bar(notes(4, "quarter")));
         destination->select(destination->firstMeasure()->first(SegmentType::ChordRest)->cr(0));
         ASSERT_TRUE(paste(destination.get(), data.get()));
@@ -638,8 +668,8 @@ TEST(SpecialPaste, BarlineCopyHonorsFilterAndDestinationStaff)
     for (bool include : { false, true }) {
         source->selectionFilter().setFiltered(ElementsSelectionFilterTypes::BARLINE, include);
         auto data = copy(source.get(), Fraction(0, 1), Fraction(1, 1), 1, 2);
-        data.reset(TimeSignatureClipboard::withMode(data.get(), false));
-        EXPECT_EQ(data->data(mimeStaffListFormat).contains("<Barlines>"), include);
+        data = TimeSignatureClipboard::withMode(data.get(), false);
+        EXPECT_EQ((std::string(data->data(mimeStaffListFormat).constChar()).find("<Barlines>") != std::string::npos), include);
         auto destination = read(bar(timeSig(4, 4) + notes(4, "quarter")) + bar(notes(4, "quarter")), 3);
         destination->doLayout();
         destination->select(destination->firstMeasure()->first(SegmentType::ChordRest)->cr(2 * VOICES));
@@ -657,15 +687,15 @@ TEST(SpecialPaste, BarlineMismatchOffersBothResolutionPaths)
     source->selectionFilter().setFiltered(ElementsSelectionFilterTypes::BARLINE, true);
     auto original = copy(source.get(), Fraction(0, 1), Fraction(3, 4));
     for (bool meters : { false, true }) {
-        std::unique_ptr<QMimeData> data(TimeSignatureClipboard::withMode(original.get(), false));
+        std::unique_ptr<MimeData> data(TimeSignatureClipboard::withMode(original.get(), false));
         auto destination = read(bar(timeSig(4, 4) + notes(4, "quarter", 72)) + bar(notes(4, "quarter")));
         destination->select(destination->firstMeasure()->first(SegmentType::ChordRest)->cr(0));
         EXPECT_FALSE(paste(destination.get(), data.get()));
-        EXPECT_EQ(MScore::_error, MsError::DEST_BARLINE);
+        EXPECT_EQ(lastPasteError, EditError::DEST_BARLINE);
         EXPECT_EQ(destination->firstMeasure()->ticks(), Fraction(1, 1));
         EXPECT_EQ(pitchAt(destination->firstMeasure(), Fraction(0, 1)), 72);
         if (meters) {
-            data.reset(TimeSignatureClipboard::withMode(data.get(), true));
+            data = TimeSignatureClipboard::withMode(data.get(), true);
         } else {
             ASSERT_TRUE(TimeSignatureClipboard::removeBarlineStyles(data.get()));
         }
@@ -685,7 +715,7 @@ TEST(SpecialPaste, SnapshotPreservesGeneratedFinalBarline)
     SelectionFilter all;
     all.setFiltered(ElementsSelectionFilterTypes::ALL, true);
     ASSERT_TRUE(CopiedPassage::applyFilter(nullptr, data.get(), all));
-    data.reset(TimeSignatureClipboard::withMode(data.get(), false));
+    data = TimeSignatureClipboard::withMode(data.get(), false);
     auto destination = read(bar(timeSig(4, 4) + notes(4, "quarter")) + bar(notes(4, "quarter")));
     destination->select(destination->firstMeasure()->first(SegmentType::ChordRest)->cr(0));
     ASSERT_TRUE(paste(destination.get(), data.get()));
@@ -698,7 +728,7 @@ TEST(SpecialPaste, InternalBarlineDoesNotCreateMeasureBoundary)
     setTestBarline(source.get(), source->firstMeasure(), 0, BarLineType::DOUBLE, true);
     source->selectionFilter().setFiltered(ElementsSelectionFilterTypes::BARLINE, true);
     auto data = copy(source.get(), Fraction(0, 1), Fraction(1, 1));
-    data.reset(TimeSignatureClipboard::withMode(data.get(), false));
+    data = TimeSignatureClipboard::withMode(data.get(), false);
     auto destination = read(bar(timeSig(4, 4) + notes(4, "quarter")) + bar(notes(4, "quarter")));
     destination->select(destination->firstMeasure()->first(SegmentType::ChordRest)->cr(0));
     ASSERT_TRUE(paste(destination.get(), data.get()));
@@ -717,7 +747,7 @@ TEST(SpecialPaste, BarlineStylesDoNotCopyRepeats)
     source->endCmd();
     source->selectionFilter().setFiltered(ElementsSelectionFilterTypes::BARLINE, true);
     auto data = copy(source.get(), Fraction(0, 1), Fraction(1, 1));
-    data.reset(TimeSignatureClipboard::withMode(data.get(), false));
+    data = TimeSignatureClipboard::withMode(data.get(), false);
     auto destination = read(bar(timeSig(4, 4) + notes(4, "quarter")) + bar(notes(4, "quarter")));
     destination->select(destination->firstMeasure()->first(SegmentType::ChordRest)->cr(0));
     ASSERT_TRUE(paste(destination.get(), data.get()));
@@ -737,7 +767,7 @@ TEST(SpecialPaste, SingleStaffKeysAndBarlinesShareScopeWithoutExtendingMusic)
                 source->selectionFilter().setFiltered(ElementsSelectionFilterTypes::KEY_SIGNATURE, true);
                 source->selectionFilter().setFiltered(ElementsSelectionFilterTypes::BARLINE, true);
                 auto data = copy(source.get(), Fraction(0, 1), Fraction(1, 1), 1, 2);
-                data.reset(TimeSignatureClipboard::withMode(data.get(), meters));
+                data = TimeSignatureClipboard::withMode(data.get(), meters);
                 ASSERT_TRUE(TimeSignatureClipboard::hasSingleStaffKeyChanges(data.get()));
                 ASSERT_TRUE(TimeSignatureClipboard::hasSingleStaffBarlines(data.get()));
                 ASSERT_TRUE(TimeSignatureClipboard::setStaffScope(data.get(), scope == 1, scope == 2));
@@ -777,9 +807,9 @@ TEST(SpecialPaste, EmptyBarlineMetadataDoesNotAskForStaffScope)
     auto data = copy(source.get(), Fraction(1, 4), Fraction(1, 2));
     EXPECT_FALSE(TimeSignatureClipboard::hasSingleStaffBarlines(data.get()));
     auto multiple = copy(source.get(), Fraction(0, 1), Fraction(1, 1));
-    QByteArray xml = multiple->data(mimeStaffListFormat);
-    xml.replace("staves=\"1\"", "staves=\"2\"");
-    multiple->setData(mimeStaffListFormat, xml);
+    std::string xml = multiple->data(mimeStaffListFormat).constChar();
+    xml.replace(xml.find("staves=\"1\""), 10, "staves=\"2\"");
+    multiple->setData(mimeStaffListFormat, muse::ByteArray(xml.c_str(), xml.size()));
     EXPECT_FALSE(TimeSignatureClipboard::hasSingleStaffBarlines(multiple.get()));
 }
 
@@ -788,7 +818,7 @@ TEST(SpecialPaste, RepeatBarlinesRemainScoreWideWhenOnlyOneStaffIsPasted)
     auto source = read("<Measure><endRepeat>2</endRepeat><voice>" + timeSig(4, 4) + notes(4, "quarter", 70) + "</voice></Measure>");
     source->selectionFilter().setFiltered(ElementsSelectionFilterTypes::REPEAT_BARLINE, true);
     auto data = copy(source.get(), Fraction(0, 1), Fraction(1, 1));
-    data.reset(TimeSignatureClipboard::withMode(data.get(), false));
+    data = TimeSignatureClipboard::withMode(data.get(), false);
     auto destination = read(bar(timeSig(4, 4) + notes(4, "quarter", 40)) + bar(notes(4, "quarter")), 3);
     destination->select(destination->firstMeasure()->first(SegmentType::ChordRest)->cr(VOICES));
     ASSERT_TRUE(paste(destination.get(), data.get()));
