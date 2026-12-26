@@ -370,9 +370,28 @@ PreferencesPage {
                 delegate: StyledGroupBox {
                     id: filterCategory
                     required property var modelData
+                    required property int index
+                    readonly property int navigationRow: index * 50 + 2
 
                     width: filterDefaultsSection.width
                     title: modelData.title
+
+                    label: CheckBox {
+                        readonly property int checkState: filterPreferences.categoryStates[filterCategory.title] ?? Qt.Unchecked
+
+                        x: filterCategory.leftInset
+                        y: filterCategory.topInset
+                        width: filterCategory.availableWidth
+
+                        text: filterCategory.title
+                        font: ui.theme.bodyBoldFont
+                        checked: checkState === Qt.Checked
+                        isIndeterminate: checkState === Qt.PartiallyChecked
+                        navigation.panel: filterDefaultsSection.navigation
+                        navigation.row: filterCategory.navigationRow
+
+                        onClicked: filterPreferences.setCategorySelected(filterCategory.title, !checked)
+                    }
 
                     GridLayout {
                         width: parent.width
@@ -405,7 +424,7 @@ PreferencesPage {
                                 text: model.title
                                 checked: model.isSelected
                                 navigation.panel: filterDefaultsSection.navigation
-                                navigation.row: sourceRow + 2
+                                navigation.row: filterCategory.navigationRow + index + 1
 
                                 onClicked: filterPreferences.setSelected(sourceRow, !checked)
                             }
@@ -439,7 +458,7 @@ PreferencesPage {
                         maximumLength: 60
                         navigation.name: "SelectionFilterPresetName"
                         navigation.panel: filterDefaultsSection.navigation
-                        navigation.row: 100
+                        navigation.row: 200
                         navigation.column: 0
                         navigation.accessible.name: qsTrc("preferences", "Preset name")
                     }
@@ -449,7 +468,7 @@ PreferencesPage {
                         accentButton: true
                         enabled: presetNameField.inputField.text.trim().length > 0
                         navigation.panel: filterDefaultsSection.navigation
-                        navigation.row: 100
+                        navigation.row: 200
                         navigation.column: 1
                         onClicked: filterPreferences.savePreset(presetNameField.inputField.text)
                     }
@@ -471,7 +490,7 @@ PreferencesPage {
                 FlatButton {
                     text: qsTrc("preferences", "Save as default")
                     navigation.panel: filterDefaultsSection.navigation
-                    navigation.row: 101
+                    navigation.row: 201
                     navigation.column: 0
                     onClicked: filterPreferences.saveAsDefault()
                 }
@@ -482,7 +501,7 @@ PreferencesPage {
                     text: qsTrc("preferences", "Reset defaults")
                     transparent: true
                     navigation.panel: filterDefaultsSection.navigation
-                    navigation.row: 101
+                    navigation.row: 201
                     navigation.column: 1
                     onClicked: filterPreferences.resetDefaults()
                 }

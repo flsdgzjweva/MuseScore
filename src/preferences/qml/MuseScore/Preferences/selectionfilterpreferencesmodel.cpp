@@ -84,6 +84,7 @@ void SelectionFilterPreferencesModel::load()
     }
     m_filter = configuration()->defaultSelectionFilter();
     endResetModel();
+    emit categoryStatesChanged();
     configuration()->selectionFilterPreferencesChanged().onNotify(this, [this]() {
         emit presetsChanged();
     });
@@ -129,6 +130,20 @@ QVariantList SelectionFilterPreferencesModel::presets() const
 QString SelectionFilterPreferencesModel::currentPresetName() const { return m_currentPresetName; }
 QString SelectionFilterPreferencesModel::errorMessage() const { return m_error; }
 
+QVariantMap SelectionFilterPreferencesModel::categoryStates() const
+{
+    QVariantMap states;
+    for (int row = 0; row < rowCount(); ++row) {
+        const QString& category = m_options[row].category;
+        Qt::CheckState state = data(index(row), SelectedRole).toBool() ? Qt::Checked : Qt::Unchecked;
+        if (states.contains(category) && states.value(category).toInt() != state) {
+            state = Qt::PartiallyChecked;
+        }
+        states[category] = static_cast<int>(state);
+    }
+    return states;
+}
+
 void SelectionFilterPreferencesModel::setSelected(int row, bool selected)
 {
     if (row < 0 || row >= rowCount()) {
@@ -141,11 +156,40 @@ void SelectionFilterPreferencesModel::setSelected(int row, bool selected)
         m_filter.setFiltered(option.type, selected);
     }
     emit dataChanged(index(row), index(row), { SelectedRole });
+    emit categoryStatesChanged();
+}
+
+void SelectionFilterPreferencesModel::setCategorySelected(const QString& category, bool selected)
+{
+    int firstRow = -1;
+    int lastRow = -1;
+    for (int row = 0; row < rowCount(); ++row) {
+        const Option& option = m_options[row];
+        if (option.category != category) {
+            continue;
+        }
+        if (firstRow < 0) {
+            firstRow = row;
+        }
+        lastRow = row;
+        if (option.singleNotes) {
+            m_filter.setIncludeSingleNotes(selected);
+        } else {
+            m_filter.setFiltered(option.type, selected);
+        }
+    }
+    if (firstRow < 0) {
+        return;
+    }
+    emit dataChanged(index(firstRow), index(lastRow), { SelectedRole });
+    emit categoryStatesChanged();
+    setError({});
 }
 
 void SelectionFilterPreferencesModel::notifyFilterChanged()
 {
     emit dataChanged(index(0), index(rowCount() - 1), { SelectedRole });
+    emit categoryStatesChanged();
     emit currentPresetChanged();
     setError({});
 }
@@ -157,6 +201,7 @@ void SelectionFilterPreferencesModel::clearAll()
     m_filter.setFiltered(ElementsSelectionFilterTypes::ALL, false);
     m_filter.setIncludeSingleNotes(false);
     emit dataChanged(index(0), index(rowCount() - 1), { SelectedRole });
+    emit categoryStatesChanged();
     setError({});
 }
 

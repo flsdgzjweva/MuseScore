@@ -35,6 +35,7 @@ class SelectionFilterPreferencesModel : public QAbstractListModel, public muse::
     Q_PROPERTY(QVariantList presets READ presets NOTIFY presetsChanged)
     Q_PROPERTY(QString currentPresetName READ currentPresetName NOTIFY currentPresetChanged)
     Q_PROPERTY(QString errorMessage READ errorMessage NOTIFY errorMessageChanged)
+    Q_PROPERTY(QVariantMap categoryStates READ categoryStates NOTIFY categoryStatesChanged)
 
     muse::GlobalInject<notation::INotationConfiguration> configuration;
 
@@ -47,8 +48,10 @@ public:
     QVariantList presets() const;
     QString currentPresetName() const;
     QString errorMessage() const;
+    QVariantMap categoryStates() const;
 
     Q_INVOKABLE void setSelected(int row, bool selected);
+    Q_INVOKABLE void setCategorySelected(const QString& category, bool selected);
     Q_INVOKABLE void clearAll();
     Q_INVOKABLE void choosePreset(const QString& name);
     Q_INVOKABLE void movePreset(int direction);
@@ -61,6 +64,7 @@ signals:
     void presetsChanged();
     void currentPresetChanged();
     void errorMessageChanged();
+    void categoryStatesChanged();
 
 private:
     enum Roles {
