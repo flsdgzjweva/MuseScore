@@ -344,18 +344,40 @@ PreferencesPage {
 
                 StyledTextLabel {
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     text: qsTrc("preferences", "Included elements")
                     font: ui.theme.bodyBoldFont
                     horizontalAlignment: Text.AlignLeft
+                    wrapMode: Text.WordWrap
                 }
 
                 FlatButton {
+                    objectName: "ClearAllSelectionFilterOptions"
                     text: qsTrc("preferences", "Clear all")
                     transparent: true
+                    minWidth: 80
+                    margins: 8
+                    navigation.panel: filterDefaultsSection.navigation
+                    navigation.row: 1
+                    navigation.column: 0
+                    onClicked: filterPreferences.clearAll()
+                }
+
+                FlatButton {
+                    objectName: "SelectAllSelectionFilterOptions"
+                    text: qsTrc("preferences", "Select all")
+                    transparent: true
+                    minWidth: 80
+                    margins: 8
                     navigation.panel: filterDefaultsSection.navigation
                     navigation.row: 1
                     navigation.column: 1
-                    onClicked: filterPreferences.clearAll()
+
+                    onClicked: {
+                        for (const category of Object.keys(filterPreferences.categoryStates)) {
+                            filterPreferences.setCategorySelected(category, true)
+                        }
+                    }
                 }
             }
 
@@ -372,25 +394,55 @@ PreferencesPage {
                     required property var modelData
                     required property int index
                     readonly property int navigationRow: index * 50 + 2
+                    readonly property int checkState: filterPreferences.categoryStates[title] ?? Qt.Unchecked
 
                     width: filterDefaultsSection.width
                     title: modelData.title
 
-                    label: CheckBox {
-                        readonly property int checkState: filterPreferences.categoryStates[filterCategory.title] ?? Qt.Unchecked
+                    SortFilterProxyModel {
+                        id: selectedCategoryOptions
+                        sourceModel: categoryOptions
+                        filters: FilterValue {
+                            roleName: "isSelected"
+                            roleValue: true
+                        }
+                    }
 
-                        x: filterCategory.leftInset
+                    label: RowLayout {
+                        x: 0
                         y: filterCategory.topInset
-                        width: filterCategory.availableWidth
+                        width: filterCategory.width
+                        spacing: 12
 
-                        text: filterCategory.title
-                        font: ui.theme.bodyBoldFont
-                        checked: checkState === Qt.Checked
-                        isIndeterminate: checkState === Qt.PartiallyChecked
-                        navigation.panel: filterDefaultsSection.navigation
-                        navigation.row: filterCategory.navigationRow
+                        StyledTextLabel {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: filterCategory.title
+                            font: ui.theme.bodyBoldFont
+                            horizontalAlignment: Text.AlignLeft
+                            wrapMode: Text.WordWrap
+                        }
 
-                        onClicked: filterPreferences.setCategorySelected(filterCategory.title, !checked)
+                        StyledTextLabel {
+                            text: qsTrc("preferences", "%1/%2 selected").arg(selectedCategoryOptions.rowCount).arg(categoryOptions.rowCount)
+                            opacity: 0.75
+                        }
+
+                        FlatButton {
+                            objectName: "SelectionFilterCategoryAction" + filterCategory.index
+                            text: filterCategory.checkState === Qt.Checked ? qsTrc("preferences", "Clear all")
+                                                                          : qsTrc("preferences", "Select all")
+                            transparent: true
+                            minWidth: 80
+                            margins: 8
+                            enabled: categoryOptions.rowCount > 0
+                            navigation.panel: filterDefaultsSection.navigation
+                            navigation.row: filterCategory.navigationRow
+                            navigation.accessible.name: filterCategory.title + ": " + text
+                            navigation.accessible.description: qsTrc("preferences", "%1 of %2 selected").arg(selectedCategoryOptions.rowCount).arg(categoryOptions.rowCount)
+
+                            onClicked: filterPreferences.setCategorySelected(filterCategory.title, filterCategory.checkState !== Qt.Checked)
+                        }
                     }
 
                     GridLayout {
