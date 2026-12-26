@@ -4,10 +4,10 @@ This branch is a community prototype related to MuseScore issue #15590. It inclu
 
 ## Build this branch
 
-After cloning this fork, check out `meter-paste-chord-symbols` and initialize the pinned submodules:
+After cloning this fork, check out `meter-paste-current-main` and initialize the pinned submodules:
 
 ```sh
-git switch meter-paste-chord-symbols
+git switch meter-paste-current-main
 git submodule update --init --recursive
 ```
 
@@ -25,9 +25,15 @@ Extract the development archive into its own directory. Launch its `bin/MuseScor
 
 Keep that test-data directory separate from the official installation's data. Native builds require the current repository toolchain; its Windows CI pins Qt 6.11.2 and uses Visual Studio 2022 on a Windows 2025 runner.
 
-## Experimental additions on this branch
+## Additional changes for review
 
-This branch starts from `meter-paste-current-main` at `8ff4057`, retaining its meter-preserving paste, structural filters, preset management and centered preset menu button. The parent branch remains available separately.
+This branch now includes the additions previously tested on `meter-paste-chord-symbols`, retaining the meter-preserving paste, structural filters, preset management and centered preset menu button from `8ff4057`. The original commits are preserved so reviewers can choose which changes to include:
+
+- [33407d5](https://github.com/flsdgzjweva/MuseScore/commit/33407d5): chord-symbol-only copying with every voice deselected, together with its three regression tests. This commit is independent of the meter-paste and preferences changes and can be omitted or reverted as a unit.
+- [4ea8b88](https://github.com/flsdgzjweva/MuseScore/commit/4ea8b88): Clear all and saved-preset ordering in Preferences.
+- [a032521](https://github.com/flsdgzjweva/MuseScore/commit/a032521): the preset-editor visual improvements. This uses the Clear all and ordering actions from `4ea8b88`; it does not require `33407d5`.
+
+The `meter-paste-chord-symbols` branch retains its previously tested state separately. The preceding `meter-paste-current-main` version remains available in the history at `8ff4057`.
 
 With every voice deselected and Chord symbols selected, range Copy includes chord symbols at their original beat offsets. Normal Paste adds those symbols without replacing destination notes or rests. The exception applies when all voices are deselected; individual voice selections retain their existing filtering behavior. The same filtered content works with frozen copied passages and meter-preserving insertion.
 
@@ -52,7 +58,7 @@ Defaults: Special Paste is Ctrl+Alt+V on Windows/Linux and Command+Option+V on m
 
 The Linux GCC 14 engraving build passed, together with 35 editing/clipboard/compatibility tests and two Qt 6.11.2 QML startup tests. Compiler checks also passed for the changed notation, selection-filter, preferences and menu integration. The 50 changed C++ source/header files pass the repository-pinned Uncrustify 0.74.0 check. Test setup and coverage are described in `tools/meter-paste-tests/README.md`. The supplemental harness is not yet part of standard project CTest targets.
 
-The Windows x64 development build from source revision `a032521` passed compilation and packaging: [download the updated test archive](https://github.com/flsdgzjweva/MuseScore/actions/runs/51868380406/artifacts/17880997818). The [earlier test archive from `eb07899`](https://github.com/flsdgzjweva/MuseScore/actions/runs/51859328773/artifacts/17879458577) retains the previous preset-editor layout for comparison. Extract the GitHub artifact ZIP and then the application `.7z` inside it; use the separate test-data launch command above. The parent branch retains its previously validated Windows archive. Full Windows GUI use and native macOS/Linux application builds still need manual validation; neither the isolated QML checks nor a successful compilation replaces that testing.
+The Windows x64 development build from source revision `a032521` passed compilation and packaging: [download the updated test archive](https://github.com/flsdgzjweva/MuseScore/actions/runs/51868380406/artifacts/17880997818). The application source on this branch matches that tested build; subsequent changes are documentation-only. The [earlier test archive from `eb07899`](https://github.com/flsdgzjweva/MuseScore/actions/runs/51859328773/artifacts/17879458577) retains the previous preset-editor layout for comparison. The [preceding `meter-paste-current-main` build](https://github.com/flsdgzjweva/MuseScore/actions/runs/51822606584/artifacts/17863222410) also remains available. Extract the GitHub artifact ZIP and then the application `.7z` inside it; use the separate test-data launch command above. Full Windows GUI use and native macOS/Linux application builds still need manual validation; neither the isolated QML checks nor a successful compilation replaces that testing.
 
 Local meters, affected destination tuplets and excerpt insertion have restrictions. Larger orchestral selections, linked parts, cross-staff notation, uncommon barline spans, navigation labels and save/reopen behavior need broader native testing.
 
