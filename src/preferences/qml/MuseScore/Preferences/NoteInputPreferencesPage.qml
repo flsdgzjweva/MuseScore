@@ -20,6 +20,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import QtQuick
+import QtQuick.Layouts
 
 import Muse.Ui
 import Muse.UiComponents
@@ -250,6 +251,8 @@ PreferencesPage {
             id: filterDefaultsSection
             width: parent.width
             title: qsTrc("preferences", "Selection filter defaults and presets")
+            rowSpacing: 18
+
             navigation.section: root.navigationSection
             navigation.order: root.navigationOrderStart + 8
 
@@ -257,143 +260,231 @@ PreferencesPage {
                 width: parent.width
                 horizontalAlignment: Text.AlignLeft
                 wrapMode: Text.WordWrap
+                opacity: 0.75
                 text: qsTrc("preferences", "Choose which elements are selected by default in newly opened scores, or save a preset to switch filters quickly in the Selection filter panel.")
             }
 
-            ComboBoxWithTitle {
-                id: presetConfigurationSelector
-
-                title: qsTrc("preferences", "Edit configuration:")
-                model: filterPreferences.presets
-                currentIndex: indexOfValue(filterPreferences.currentPresetName)
-                navigationName: "EditSelectionFilterPreset"
-                navigationPanel: filterDefaultsSection.navigation
-                navigationRow: 0
-                onValueEdited: function(index, value) {
-                    filterPreferences.choosePreset(value)
-                }
-            }
-
-            Row {
-                spacing: 8
-
-                FlatButton {
-                    text: qsTrc("preferences", "Move up")
-                    enabled: presetConfigurationSelector.currentIndex > 1
-                    navigation.panel: filterDefaultsSection.navigation
-                    navigation.row: 1
-                    navigation.column: 0
-                    onClicked: filterPreferences.movePreset(-1)
-                }
-                FlatButton {
-                    text: qsTrc("preferences", "Move down")
-                    enabled: presetConfigurationSelector.currentIndex > 0
-                             && presetConfigurationSelector.currentIndex < filterPreferences.presets.length - 1
-                    navigation.panel: filterDefaultsSection.navigation
-                    navigation.row: 1
-                    navigation.column: 1
-                    onClicked: filterPreferences.movePreset(1)
-                }
-            }
-
-            StyledTextLabel {
+            Column {
                 width: parent.width
-                horizontalAlignment: Text.AlignLeft
-                wrapMode: Text.WordWrap
-                text: qsTrc("preferences", "The first four saved presets appear in the Selection filter panel. Move frequently used presets to the top.")
-            }
-
-            TextInputField {
-                id: presetNameField
-                width: 320
-                hint: qsTrc("preferences", "Preset name")
-                currentText: filterPreferences.currentPresetName
-                maximumLength: 60
-                navigation.name: "SelectionFilterPresetName"
-                navigation.panel: filterDefaultsSection.navigation
-                navigation.row: 2
-                navigation.accessible.name: qsTrc("preferences", "Preset name")
-            }
-
-            Row {
                 spacing: 8
 
-                FlatButton {
-                    text: qsTrc("preferences", "Save preset")
-                    navigation.panel: filterDefaultsSection.navigation
-                    navigation.row: 3
-                    navigation.column: 0
-                    onClicked: filterPreferences.savePreset(presetNameField.inputField.text)
+                StyledTextLabel {
+                    text: qsTrc("preferences", "Edit configuration:")
+                    horizontalAlignment: Text.AlignLeft
                 }
+
+                RowLayout {
+                    width: parent.width
+                    spacing: 8
+
+                    StyledDropdown {
+                        id: presetConfigurationSelector
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+
+                        model: filterPreferences.presets
+                        currentIndex: indexOfValue(filterPreferences.currentPresetName)
+                        navigation.name: "EditSelectionFilterPreset"
+                        navigation.panel: filterDefaultsSection.navigation
+                        navigation.row: 0
+                        navigation.column: 0
+                        navigation.accessible.name: qsTrc("preferences", "Edit configuration")
+
+                        onActivated: function(index, value) {
+                            filterPreferences.choosePreset(value)
+                        }
+                    }
+
+                    FlatButton {
+                        icon: IconCode.ARROW_UP
+                        toolTipTitle: qsTrc("preferences", "Move up")
+                        enabled: presetConfigurationSelector.currentIndex > 1
+                        navigation.panel: filterDefaultsSection.navigation
+                        navigation.row: 0
+                        navigation.column: 1
+                        onClicked: filterPreferences.movePreset(-1)
+                    }
+
+                    FlatButton {
+                        icon: IconCode.ARROW_DOWN
+                        toolTipTitle: qsTrc("preferences", "Move down")
+                        enabled: presetConfigurationSelector.currentIndex > 0
+                                 && presetConfigurationSelector.currentIndex < filterPreferences.presets.length - 1
+                        navigation.panel: filterDefaultsSection.navigation
+                        navigation.row: 0
+                        navigation.column: 2
+                        onClicked: filterPreferences.movePreset(1)
+                    }
+
+                    FlatButton {
+                        icon: IconCode.DELETE_TANK
+                        toolTipTitle: qsTrc("preferences", "Delete preset")
+                        enabled: filterPreferences.currentPresetName !== ""
+                        navigation.panel: filterDefaultsSection.navigation
+                        navigation.row: 0
+                        navigation.column: 3
+                        onClicked: filterPreferences.deletePreset()
+                    }
+                }
+
+                StyledTextLabel {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignLeft
+                    wrapMode: Text.WordWrap
+                    opacity: 0.75
+                    text: qsTrc("preferences", "The first four saved presets appear in the Selection filter panel. Move frequently used presets to the top.")
+                }
+            }
+
+            SeparatorLine {}
+
+            RowLayout {
+                width: parent.width
+                spacing: 8
+
+                StyledTextLabel {
+                    Layout.fillWidth: true
+                    text: qsTrc("preferences", "Included elements")
+                    font: ui.theme.bodyBoldFont
+                    horizontalAlignment: Text.AlignLeft
+                }
+
                 FlatButton {
-                    text: qsTrc("preferences", "Delete preset")
-                    enabled: filterPreferences.currentPresetName !== ""
+                    text: qsTrc("preferences", "Clear all")
+                    transparent: true
                     navigation.panel: filterDefaultsSection.navigation
-                    navigation.row: 3
+                    navigation.row: 1
                     navigation.column: 1
-                    onClicked: filterPreferences.deletePreset()
+                    onClicked: filterPreferences.clearAll()
                 }
             }
 
-            Row {
+            Repeater {
+                model: [
+                    { title: qsTrc("notation", "Voices"), columns: 4 },
+                    { title: qsTrc("notation", "Chords"), columns: 3 },
+                    { title: qsTrc("notation", "Notation elements"), columns: 2 },
+                    { title: qsTrc("notation", "System elements"), columns: 2 }
+                ]
+
+                delegate: StyledGroupBox {
+                    id: filterCategory
+                    required property var modelData
+
+                    width: filterDefaultsSection.width
+                    title: modelData.title
+
+                    GridLayout {
+                        width: parent.width
+                        columns: width >= 480 ? filterCategory.modelData.columns
+                                             : width >= 300 ? Math.min(2, filterCategory.modelData.columns) : 1
+                        uniformCellWidths: true
+                        columnSpacing: 16
+                        rowSpacing: 10
+
+                        Repeater {
+                            model: SortFilterProxyModel {
+                                id: categoryOptions
+                                sourceModel: filterPreferences
+                                filters: FilterValue {
+                                    roleName: "category"
+                                    roleValue: filterCategory.modelData.title
+                                }
+                            }
+
+                            delegate: CheckBox {
+                                id: filterOption
+                                required property var model
+                                required property int index
+                                readonly property int sourceRow: categoryOptions.mapToSource(categoryOptions.index(index, 0)).row
+
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                Layout.alignment: Qt.AlignTop
+
+                                text: model.title
+                                checked: model.isSelected
+                                navigation.panel: filterDefaultsSection.navigation
+                                navigation.row: sourceRow + 2
+
+                                onClicked: filterPreferences.setSelected(sourceRow, !checked)
+                            }
+                        }
+                    }
+                }
+            }
+
+            SeparatorLine {}
+
+            Column {
+                width: parent.width
                 spacing: 8
+
+                StyledTextLabel {
+                    text: qsTrc("preferences", "Preset name:")
+                    horizontalAlignment: Text.AlignLeft
+                }
+
+                RowLayout {
+                    width: parent.width
+                    spacing: 12
+
+                    TextInputField {
+                        id: presetNameField
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+
+                        hint: qsTrc("preferences", "Preset name")
+                        currentText: filterPreferences.currentPresetName
+                        maximumLength: 60
+                        navigation.name: "SelectionFilterPresetName"
+                        navigation.panel: filterDefaultsSection.navigation
+                        navigation.row: 100
+                        navigation.column: 0
+                        navigation.accessible.name: qsTrc("preferences", "Preset name")
+                    }
+
+                    FlatButton {
+                        text: qsTrc("preferences", "Save preset")
+                        accentButton: true
+                        enabled: presetNameField.inputField.text.trim().length > 0
+                        navigation.panel: filterDefaultsSection.navigation
+                        navigation.row: 100
+                        navigation.column: 1
+                        onClicked: filterPreferences.savePreset(presetNameField.inputField.text)
+                    }
+                }
+
+                StyledTextLabel {
+                    width: parent.width
+                    visible: text !== ""
+                    text: filterPreferences.errorMessage
+                    horizontalAlignment: Text.AlignLeft
+                    wrapMode: Text.WordWrap
+                }
+            }
+
+            RowLayout {
+                width: parent.width
+                spacing: 12
 
                 FlatButton {
                     text: qsTrc("preferences", "Save as default")
                     navigation.panel: filterDefaultsSection.navigation
-                    navigation.row: 4
+                    navigation.row: 101
                     navigation.column: 0
                     onClicked: filterPreferences.saveAsDefault()
                 }
+
+                Item { Layout.fillWidth: true }
+
                 FlatButton {
                     text: qsTrc("preferences", "Reset defaults")
+                    transparent: true
                     navigation.panel: filterDefaultsSection.navigation
-                    navigation.row: 4
+                    navigation.row: 101
                     navigation.column: 1
                     onClicked: filterPreferences.resetDefaults()
-                }
-            }
-
-            StyledTextLabel {
-                width: parent.width
-                visible: text !== ""
-                text: filterPreferences.errorMessage
-                horizontalAlignment: Text.AlignLeft
-                wrapMode: Text.WordWrap
-            }
-
-            FlatButton {
-                text: qsTrc("preferences", "Clear all")
-                navigation.panel: filterDefaultsSection.navigation
-                navigation.row: 5
-                onClicked: filterPreferences.clearAll()
-            }
-
-            Repeater {
-                model: filterPreferences
-
-                delegate: Column {
-                    id: filterOptionRow
-                    required property var model
-                    required property int index
-                    width: filterDefaultsSection.width
-                    spacing: 6
-
-                    StyledTextLabel {
-                        visible: filterOptionRow.model.startsCategory
-                        text: filterOptionRow.model.category
-                        font: ui.theme.bodyBoldFont
-                        horizontalAlignment: Text.AlignLeft
-                    }
-
-                    CheckBox {
-                        width: parent.width
-                        text: filterOptionRow.model.title
-                        checked: filterOptionRow.model.isSelected
-                        navigation.panel: filterDefaultsSection.navigation
-                        navigation.row: filterOptionRow.index + 6
-                        onClicked: filterPreferences.setSelected(filterOptionRow.index, !checked)
-                    }
                 }
             }
         }

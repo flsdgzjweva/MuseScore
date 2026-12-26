@@ -56,6 +56,7 @@ void SelectionFilterPreferencesModel::load()
     }
     m_options.push_back({ muse::qtrc("notation", "Include single notes"), chords, NotesInChordSelectionFilterTypes::NONE, true });
     const QString elements = muse::qtrc("notation", "Notation elements");
+    const QString systemElements = muse::qtrc("notation", "System elements");
     const char* elementNames[] = {
         QT_TRANSLATE_NOOP("notation", "Dynamics"), QT_TRANSLATE_NOOP("notation", "Hairpins"), QT_TRANSLATE_NOOP("notation", "Fingerings"),
         QT_TRANSLATE_NOOP("notation", "Lyrics"), QT_TRANSLATE_NOOP("notation", "Chord symbols"),
@@ -77,8 +78,9 @@ void SelectionFilterPreferencesModel::load()
     };
     static_assert(std::size(elementNames) == NUM_ELEMENTS_SELECTION_FILTER_TYPES);
     for (size_t i = 0; i < NUM_ELEMENTS_SELECTION_FILTER_TYPES; ++i) {
-        m_options.push_back({ muse::qtrc("notation", elementNames[i]), elements,
-                              static_cast<ElementsSelectionFilterTypes>(1u << i) });
+        const auto type = static_cast<ElementsSelectionFilterTypes>(1u << i);
+        const QString& category = type >= ElementsSelectionFilterTypes::TIME_SIGNATURE ? systemElements : elements;
+        m_options.push_back({ muse::qtrc("notation", elementNames[i]), category, type });
     }
     m_filter = configuration()->defaultSelectionFilter();
     endResetModel();
